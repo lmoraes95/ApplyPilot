@@ -1,0 +1,17 @@
+# Local Python environment
+.venv/
+
+# Generated Python files
+__pycache__/
+*.pyc
+
+# Local environment variables and API keys
+.env
+.env.*
+!.env.example
+
+# Screenshots and other generated outputs
+artifacts/
+
+# Local applicant information and documents
+private/
