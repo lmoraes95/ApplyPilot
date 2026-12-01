@@ -1,0 +1,78 @@
+[1mdiff --git a/README.md b/README.md[m
+[1mindex 9015d9e..f0bd1ad 100644[m
+[1m--- a/README.md[m
+[1m+++ b/README.md[m
+[36m@@ -12,7 +12,9 @@[m [mThe agent will interpret browser screenshots. navigate application forms, and ta[m
+ [m
+ ## Development Status[m
+ [m
+[31m-Early development — project setup and initial browser observation.[m
+[32m+[m[32mEarly development[m[41m [m
+[32m+[m[32m— project setup and initial browser observation.[m
+[32m+[m[32m— as of 12/1 I am currently able to open a browser, take a screenshot, and use gemini api to describe the screenshot[m
+ [m
+ The first milestone is to capture a browser screenshot and obtain a[m
+ structured response from a vision-capable model identifying a suitable[m
+[1mdiff --git a/docs/development-log.md b/docs/development-log.md[m
+[1mnew file mode 100644[m
+[1mindex 0000000..2c9cd90[m
+[1m--- /dev/null[m
+[1m+++ b/docs/development-log.md[m
+[36m@@ -0,0 +1,16 @@[m
+[32m+[m[32m## Goal[m
+[32m+[m
+[32m+[m[32mSo far I have been able to take a browser screenshot and describe it using two very simple functions in observe.py and vision.py. However, the browser window I am using is the example.com window so there isn't much there to begin with, but the start is promising.[m
+[32m+[m
+[32m+[m[32m## Implementation[m
+[32m+[m
+[32m+[m[32mObserve.py is a very simply script that opens the web browser and takes a screenshot of the very first page.[m
+[32m+[m[32mVision.py is a little more complex, only because I am now using the free gemini api to get a description of the screenshot I took from observe.py.[m
+[32m+[m
+[32m+[m[32m## Result[m
+[32m+[m
+[32m+[m[32mSo far the requests we are making to the gemini api are succeeded and the description is matching the screenshot.[m
+[32m+[m
+[32m+[m[32m## Limitation[m
+[32m+[m
+[32m+[m[32mThis is very early, I am still using example.com and so I have no visible controls and no actions to take on the page.[m
+\ No newline at end of file[m
+[1mdiff --git a/vision.py b/vision.py[m
+[1mindex 9185744..6f4d9e7 100644[m
+[1m--- a/vision.py[m
+[1m+++ b/vision.py[m
+[36m@@ -1,4 +1,7 @@[m
+[31m-[m
+[32m+[m[32mimport os[m
+[32m+[m[32mfrom dotenv import load_dotenv[m
+[32m+[m[32mfrom google import genai[m
+[32m+[m[32mfrom google.genai import types[m
+ [m
+ def load_screenshot(screenshot_path):[m
+     with open(screenshot_path,"rb") as file:[m
+[36m@@ -7,6 +10,24 @@[m [mdef load_screenshot(screenshot_path):[m
+ [m
+ [m
+ if __name__ == "__main__":[m
+[32m+[m
+[32m+[m[32m    #load the api key[m
+[32m+[m[32m    load_dotenv()[m
+[32m+[m[32m    api_key = os.getenv("GEMINI_API_KEY")[m
+[32m+[m[32m    print(bool(api_key))[m
+[32m+[m
+[32m+[m[32m    #creates the client used to communicate with google[m
+[32m+[m[32m    client = genai.Client(api_key=api_key)[m
+[32m+[m
+     image_bytes = load_screenshot("artifacts/second_observation.png")[m
+[31m-    print(type(image_bytes))[m
+[31m-    print(len(image_bytes))[m
+[32m+[m
+[32m+[m[32m    #package the image byttes with their format[m
+[32m+[m[32m    image_part = types.Part.from_bytes(data=image_bytes, mime_type="image/png")[m
+[32m+[m
+[32m+[m[32m    #send the prompt and image to the model[m
+[32m+[m[32m    prompt = "describe the visible page and identify any visible buttons or input fields"[m
+[32m+[m[32m    response = client.models.generate_content(model = "gemini-3.1-flash-lite", contents=[prompt,image_part])[m
+[32m+[m
+[32m+[m[32m    print(response.text)[m
+[32m+[m[32m    client.close()[m
+[41m+[m

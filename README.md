@@ -12,7 +12,9 @@ The agent will interpret browser screenshots. navigate application forms, and ta
 
 ## Development Status
 
-Early development — project setup and initial browser observation.
+Early development 
+— project setup and initial browser observation.
+— as of 12/1 I am currently able to open a browser, take a screenshot, and use gemini api to describe the screenshot
 
 The first milestone is to capture a browser screenshot and obtain a
 structured response from a vision-capable model identifying a suitable
