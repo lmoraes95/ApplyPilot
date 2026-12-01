@@ -1,0 +1,108 @@
+[1mdiff --git a/.gitignore b/.gitignore[m
+[1mnew file mode 100644[m
+[1mindex 0000000..3946e90[m
+[1m--- /dev/null[m
+[1m+++ b/.gitignore[m
+[36m@@ -0,0 +1,17 @@[m
+[32m+[m[32m# Local Python environment[m
+[32m+[m[32m.venv/[m
+[32m+[m
+[32m+[m[32m# Generated Python files[m
+[32m+[m[32m__pycache__/[m
+[32m+[m[32m*.pyc[m
+[32m+[m
+[32m+[m[32m# Local environment variables and API keys[m
+[32m+[m[32m.env[m
+[32m+[m[32m.env.*[m
+[32m+[m[32m!.env.example[m
+[32m+[m
+[32m+[m[32m# Screenshots and other generated outputs[m
+[32m+[m[32martifacts/[m
+[32m+[m
+[32m+[m[32m# Local applicant information and documents[m
+[32m+[m[32mprivate/[m
+\ No newline at end of file[m
+[1mdiff --git a/README.md b/README.md[m
+[1mnew file mode 100644[m
+[1mindex 0000000..9015d9e[m
+[1m--- /dev/null[m
+[1m+++ b/README.md[m
+[36m@@ -0,0 +1,77 @@[m
+[32m+[m[32m# ApplyPilot[m
+[32m+[m
+[32m+[m[32mA Python-based AI agent that uses visual browser interaction to aassist with the overwhelming requirements of job applications.[m
+[32m+[m
+[32m+[m[32m## Overview[m
+[32m+[m
+[32m+[m[32mThe job application and screening landscape nowadays is just such a mess. People like you and I looking for a job are expected to spend hours tailoring applications while companies automate their screening process. Capable people are often filtered out because they failed to active the correct "keywords" or "phrases" that HR was looking for even after doing everything asked of them. I'm fairly tired of that work, and I so I thought I would help myself by creating ApplyPilot and hopefuly help you along as well.[m
+[32m+[m
+[32m+[m[32mThe goal is to automate the repetitive work of filling out forms, personalizing applications, and even creatings cover letters.[m
+[32m+[m
+[32m+[m[32mThe agent will interpret browser screenshots. navigate application forms, and tailor responses using my information. This project has a secondary aim of allowing me to have hands-on experience in multimodal AI, agent orchestration, and workflow automation.[m
+[32m+[m
+[32m+[m[32m## Development Status[m
+[32m+[m
+[32m+[m[32mEarly development — project setup and initial browser observation.[m
+[32m+[m
+[32m+[m[32mThe first milestone is to capture a browser screenshot and obtain a[m
+[32m+[m[32mstructured response from a vision-capable model identifying a suitable[m
+[32m+[m[32mnext action.[m
+[32m+[m
+[32m+[m[32m## Planned Capabilities[m
+[32m+[m
+[32m+[m[32m- Discover and evaluate jobs against applicant preferences and experience.[m
+[32m+[m[32m- Navigate application forms using screenshots and coordinate-based actions.[m
+[32m+[m[32m- Answer application questions using verified professional information.[m
+[32m+[m[32m- Pause when information or human judgment is required.[m
+[32m+[m[32m- Track application progress and prevent duplicate submissions.[m
+[32m+[m[32m- Verify submission outcomes using visible confirmation evidence.[m
+[32m+[m[32m- Measure reliability, execution time, and API costs.[m
+[32m+[m[32m- Feed data into a dashboard to show current applications sent, paused, or ignored.[m
+[32m+[m
+[32m+[m[32m## Technical Approach[m
+[32m+[m
+[32m+[m[32mThe agent will follow an iterative cycle:[m
+[32m+[m
+[32m+[m[32mObserve → Decide → Validate → Act → Verify[m
+[32m+[m
+[32m+[m[32mApplication interfaces will be interpreted visually. Structured APIs[m
+[32m+[m[32mand feeds may support job discovery.[m
+[32m+[m
+[32m+[m[32mInitial development will focus on assisted applications, with user[m
+[32m+[m[32mapproval before submission. Later development will introduce autonomous[m
+[32m+[m[32moperation on supported websites where the intended automation is permitted.[m
+[32m+[m
+[32m+[m[32m## Planned Technology Stack[m
+[32m+[m
+[32m+[m[32m| Component | Technology |[m
+[32m+[m[32m| --- | --- |[m
+[32m+[m[32m| Language | Python |[m
+[32m+[m[32m| Browser interaction | Playwright |[m
+[32m+[m[32m| Visual interpretation | Vision-capable model API |[m
+[32m+[m[32m| Persistent storage | SQLite |[m
+[32m+[m[32m| Testing | pytest and controlled application forms |[m
+[32m+[m[32m| Version control | Git and GitHub |[m
+[32m+[m
+[32m+[m[32mModel selection will consider visual accuracy, cost, and data handling.[m
+[32m+[m
+[32m+[m[32m## MVP Success Criteria[m
+[32m+[m
+[32m+[m[32m- Complete a multi-step application using verified information.[m
+[32m+[m[32m- Recover from some unsuccessful interactions.[m
+[32m+[m[32m- Persist progress across interrupted sessions.[m
+[32m+[m[32m- Complete one permitted real-world application in assisted mode.[m
+[32m+[m[32m- Distinguish prepared, paused, failed, and submitted applications.[m
+[32m+[m[32m- Record useful performance and cost metrics.[m
+[32m+[m
+[32m+[m[32m## Development Approach[m
+[32m+[m
+[32m+[m[32mI am implementing this project incrementally, using AI-assisted mentorship[m
+[32m+[m[32mfor concept explanations, design discussion, and code review.[m
+[32m+[m
+[32m+[m[32mThe repository will document implementation decisions, experiments,[m
+[32m+[m[32mlimitations, and results as development progresses.[m
+[32m+[m
+[32m+[m[32m## Author[m
+[32m+[m
+[32m+[m[32mLeon Moraes[m
+\ No newline at end of file[m
