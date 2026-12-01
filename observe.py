@@ -1,13 +1,143 @@
 from playwright.sync_api import sync_playwright
-#.\.venv\Scripts\python.exe observe.py
+from pathlib import Path
+import json
+
+
+test_profile = {
+    "full_name": "Leon Moraes",
+    "email": "moraes.data@gmail.com",
+    "work_arrangement": "remote"
+}
 
 def capture_page(url, screenshot_path):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
         page = browser.new_page()
         page.goto(url)
+
+        fields = page.locator("input, textarea, select")
+
+        field_inventory = []
+
+        #here we fetch all the fields on the page and even add a tag so we know exactly what it does
+        for field in fields.all():
+            field_info = {
+                "name": field.get_attribute("name"),
+                "id": field.get_attribute("id"),
+                "type": field.get_attribute("type"),
+                "placeholder": field.get_attribute("placeholder"),
+                "tag": field.evaluate("(element) => element.tagName.toLowerCase()"),
+                #I'm not a huge javascript nerd, so I have to write down what this does.
+                #element.labels retrieves labels connected tot he field, || [] creates an empty collection if nothing is there
+                #array.from is simple enough and converts the collection into an array
+                #.map extracts each label text and trims white space
+                #.join combines the texts into one string
+                "label": field.evaluate("""
+                (element) => {
+                    const labels = Array.from(element.labels || []);
+                    return labels.map(label => label.textContent.trim()).join(" ");
+                    }
+                """)
+            }
+
+            #we need to also label all fields from dropdown menus
+            field_info["options"] = []
+            if field_info["tag"] == "select":
+                for option in field.locator("option").all():
+                    option_info = {
+                        "value":option.get_attribute("value"),
+                        "text":option.inner_text()
+
+                    }
+                    field_info["options"].append(option_info)
+
+            field_inventory.append(field_info)
+        print(field_inventory)
+
+        #let's check each field and fill them with the appropriate values
+        fill_plan = []
+        for field_info in field_inventory:
+            field_name = field_info["name"]
+            answer = test_profile.get(field_name)
+
+            if answer is None or answer == "":
+                status = "needs_input"
+
+
+            elif field_info["tag"] == "select":
+                allowed_values = []
+                for option in field_info["options"]:
+                    allowed_values.append(option["value"])
+                if answer in allowed_values:
+                    status = "ready"
+                else:
+                    status = "invalid_option"
+
+
+            else:
+                status = "ready"
+
+            plan_item = {"field_name":field_name,
+                          "answer":answer,
+                          "status":status,
+                          "id": field_info["id"],
+                          "tag":field_info["tag"]}
+            fill_plan.append(plan_item)
+        print(json.dumps(fill_plan, indent=2))
+
+
+        with open("artifacts/practice_fields.json","w", encoding="utf-8") as file:
+            json.dump(field_inventory, file, indent = 2)
+
+        execution_results = []
+        #fill loop
+        for item in fill_plan:
+            if item["status"] != "ready":
+                result = {
+                    "field_name": item["field_name"],
+                    "status": item["status"],
+                    "expected_value": item["answer"],
+                    "actual_value": None
+                }
+                execution_results.append(result)
+                continue
+
+            target = page.locator(f'#{item["id"]}')
+
+            if item["tag"] == "select":
+                target.select_option(value=item["answer"])
+            else:
+                target.fill(item["answer"])
+
+            actual_value = target.input_value()
+
+            if actual_value == item["answer"]:
+                verification = "matched"
+            else:
+                verification = "mismatch"
+
+            print(f"{item['field_name']}: {verification}")
+
+            result = {
+                "field_name": item["field_name"],
+                "status": verification,
+                "expected_value": item["answer"],
+                "actual_value": actual_value
+            }
+            execution_results.append(result)
+
+        with open(
+            "artifacts/execution_report.json", "w", encoding="utf-8"
+        ) as file:
+            json.dump(execution_results, file, indent=2)
+
+
         page.screenshot(path=screenshot_path)
         browser.close()
 
+
+
+
 if __name__ == "__main__":
-    capture_page("https://example.com","artifacts/second_observation.png")
+    practice_url = Path("practice/application.html").resolve().as_uri()
+    capture_page(practice_url,"artifacts/practice_form.png")
