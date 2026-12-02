@@ -129,12 +129,12 @@ def execute_fill_plan(page, fill_plan):
 
     return execution_results
 
-def inspect_page(url, screenshot_path, observation_path):
+def inspect_page(url,screenshot_path,observation_path,ready_role="textbox"):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
         page = browser.new_page()
         page.goto(url)
-        page.get_by_role("textbox").first.wait_for(state="visible")
+        page.get_by_role(ready_role).first.wait_for(state="visible")
 
         field_inventory = observe_fields(page)
         print(field_inventory)
@@ -163,16 +163,15 @@ def inspect_page(url, screenshot_path, observation_path):
 
 
 if __name__ == "__main__":
-    obie_url = (
+    job_url = (
         "https://ats.rippling.com/obie/jobs/"
-        "1d41e29d-d002-4f03-a5c0-78a94585eaed/apply"
-        "?jobSite=LinkedIn&jobBoardSlug=obie"
-        "&jobId=1d41e29d-d002-4f03-a5c0-78a94585eaed"
-        "&step=application"
+        "1d41e29d-d002-4f03-a5c0-78a94585eaed"
+        "?jobSite=LinkedIn"
     )
 
     inspect_page(
-        obie_url,
-        "artifacts/obie_page.png",
-        "artifacts/obie_observation.json"
+        job_url,
+        "artifacts/obie_job.png",
+        "artifacts/obie_job.json",
+        ready_role="heading"
     )

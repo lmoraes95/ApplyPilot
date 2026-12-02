@@ -15,3 +15,5 @@ artifacts/
 
 # Local applicant information and documents
 private/
+
+data/private/
