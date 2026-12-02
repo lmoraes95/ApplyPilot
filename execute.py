@@ -1,5 +1,5 @@
 import json
-
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
@@ -20,16 +20,24 @@ with open(
 ) as file:
     application_observation = json.load(file)
 
+with open(
+    "data/private/profile.json",
+    "r",
+    encoding="utf-8"
+) as file:
+    profile = json.load(file)
+
 
 # Check the draft before opening the browser.
 if report["status"] != "needs_review":
     raise ValueError("The draft has not passed the preparation checks.")
 
-answer = report["answer"]
+draft_answer = report["answer"]
 
-if not isinstance(answer, str) or answer.strip() == "":
+if not isinstance(draft_answer, str) or draft_answer.strip() == "":
     raise ValueError("The report must contain a nonempty answer.")
 
+execution_results = []
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(headless=False)
@@ -38,32 +46,74 @@ with sync_playwright() as playwright:
     try:
         page.goto(application_observation["url"])
 
+        profile_fields = [
+            {"label": "First name", "profile_key": "first_name"},
+            {"label": "Last name", "profile_key": "last_name"},
+            {"label": "Email", "profile_key": "email"}
+        ]
+
+        for field in profile_fields:
+            profile_value = profile[field["profile_key"]]
+
+            profile_target = page.get_by_role(
+                "textbox",
+                name=field["label"],
+                exact=True
+            )
+
+            profile_target.fill(profile_value)
+            actual_value = profile_target.input_value()
+
+            if actual_value != profile_value:
+                raise ValueError(
+                    f"Value mismatch for {field['label']}"
+                )
+
+            print(f"{field['label']}: verified")
+
+            execution_results.append({
+                "field": field["label"],
+                "status": "matched",
+                "expected_value": profile_value,
+                "actual_value": actual_value
+            })
+
         page.get_by_text(
             report["question"],
             exact=False
         ).wait_for(state="visible")
 
-        target = page.locator("textarea")
-        target.first.wait_for(state="visible")
+        draft_target = page.locator("textarea")
+        draft_target.first.wait_for(state="visible")
 
-        if target.count() != 1:
+        if draft_target.count() != 1:
             raise ValueError(
                 "Expected one textarea; cannot choose safely."
             )
 
-        target.fill(answer)
+        draft_target.fill(draft_answer)
+        actual_value = draft_target.input_value()
 
-        actual_value = target.input_value()
+        if actual_value != draft_answer:
+            raise ValueError(
+                "The entered value does not match the generated answer."
+            )
 
-        if actual_value == answer:
-            print("Generated answer entered successfully.")
-        else:
-            raise ValueError("The entered value does not match the generated answer.")
+        print("Generated answer entered successfully.")
+
+        execution_results.append({
+            "field": report["question"],
+            "status": "matched",
+            "expected_value": draft_answer,
+            "actual_value": actual_value
+        })
 
         page.screenshot(
             path="data/private/filled_application.png",
             full_page=True
         )
+        with open("data/private/execution_report.json","w",encoding="utf-8") as file:
+            json.dump(execution_results,file,indent=2,ensure_ascii=False)
 
     finally:
         browser.close()
