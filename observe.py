@@ -129,28 +129,32 @@ def execute_fill_plan(page, fill_plan):
 
     return execution_results
 
-def capture_page(url, screenshot_path):
+def inspect_page(url, screenshot_path, observation_path):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
         page = browser.new_page()
         page.goto(url)
+        page.get_by_role("textbox").first.wait_for(state="visible")
 
         field_inventory = observe_fields(page)
         print(field_inventory)
 
-        fill_plan = build_fill_plan(field_inventory, test_profile)
-        print(json.dumps(fill_plan, indent=2))
+        observation = {
+            "url": page.url,
+            "title": page.title(),
+            "page_text": page.locator("body").inner_text(),
+            "accessibility": page.locator("body").aria_snapshot(),
+            "fields": field_inventory
+            }
+        
+        print(observation["accessibility"])
+        
+        Path(observation_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(screenshot_path).parent.mkdir(parents=True, exist_ok=True)
 
-        with open("artifacts/practice_fields.json", "w", encoding="utf-8") as file:
-            json.dump(field_inventory, file, indent=2)
-
-        execution_results = execute_fill_plan(page, fill_plan)
-
-        with open(
-            "artifacts/execution_report.json", "w", encoding="utf-8"
-        ) as file:
-            json.dump(execution_results, file, indent=2)
-
+        with open(observation_path, "w", encoding="utf-8") as file:
+            json.dump(observation, file, indent=2)  
+        
 
         page.screenshot(path=screenshot_path)
         browser.close()
@@ -159,5 +163,16 @@ def capture_page(url, screenshot_path):
 
 
 if __name__ == "__main__":
-    practice_url = Path("practice/application.html").resolve().as_uri()
-    capture_page(practice_url,"artifacts/practice_form.png")
+    obie_url = (
+        "https://ats.rippling.com/obie/jobs/"
+        "1d41e29d-d002-4f03-a5c0-78a94585eaed/apply"
+        "?jobSite=LinkedIn&jobBoardSlug=obie"
+        "&jobId=1d41e29d-d002-4f03-a5c0-78a94585eaed"
+        "&step=application"
+    )
+
+    inspect_page(
+        obie_url,
+        "artifacts/obie_page.png",
+        "artifacts/obie_observation.json"
+    )
