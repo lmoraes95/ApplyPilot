@@ -163,10 +163,16 @@ def inspect_page(url,screenshot_path,observation_path,ready_role="textbox"):
 
 
 if __name__ == "__main__":
-    job_url = (
-        "https://ats.rippling.com/obie/jobs/"
-        "1d41e29d-d002-4f03-a5c0-78a94585eaed"
-        "?jobSite=LinkedIn"
+    job_id = "1d41e29d-d002-4f03-a5c0-78a94585eaed"
+
+    base_url = f"https://ats.rippling.com/obie/jobs/{job_id}"
+
+    job_url = f"{base_url}?jobSite=LinkedIn"
+
+    application_url = (
+        f"{base_url}/apply"
+        f"?jobSite=LinkedIn&jobBoardSlug=obie"
+        f"&jobId={job_id}&step=application"
     )
 
     inspect_page(
@@ -174,4 +180,11 @@ if __name__ == "__main__":
         "artifacts/obie_job.png",
         "artifacts/obie_job.json",
         ready_role="heading"
+    )
+
+    inspect_page(
+        application_url,
+        "artifacts/obie_page.png",
+        "artifacts/obie_observation.json",
+        ready_role="textbox"
     )
