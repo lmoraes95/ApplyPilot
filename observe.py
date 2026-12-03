@@ -36,9 +36,24 @@ def observe_fields(page, observation_id):
             "control_ref": control_ref,
             "name": field.get_attribute("name"),
             "id": field.get_attribute("id"),
-            "type": field.get_attribute("type"),
+                        "type": field.evaluate("""
+                (element) => {
+                    if (element.tagName.toLowerCase() === "input") {
+                        return element.type;
+                    }
+                    return null;
+                }
+            """),
             "placeholder": field.get_attribute("placeholder"),
             "tag": field.evaluate("(element) => element.tagName.toLowerCase()"),
+            "accessibility": field.aria_snapshot(),
+            "role_attribute": field.get_attribute("role"),
+            "autocomplete": field.get_attribute("autocomplete"),
+            "aria_autocomplete": field.get_attribute("aria-autocomplete"),
+            "aria_haspopup": field.get_attribute("aria-haspopup"),
+            "list_attribute": field.get_attribute("list"),
+            "visible": field.is_visible(),
+            "enabled": field.is_enabled(),
             #I'm not a huge javascript nerd, so I have to write down what this does.
             #element.labels retrieves labels connected tot he field, || [] creates an empty collection if nothing is there
             #array.from is simple enough and converts the collection into an array
