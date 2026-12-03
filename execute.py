@@ -75,7 +75,8 @@ with sync_playwright() as playwright:
         profile_fields = [
             {"label": "First name", "profile_key": "first_name"},
             {"label": "Last name", "profile_key": "last_name"},
-            {"label": "Email", "profile_key": "email"}
+            {"label": "Email", "profile_key": "email"},
+            {"label": "LinkedIn Link", "profile_key": "linkedin_url"}
         ]
 
         for field in profile_fields:
@@ -103,6 +104,48 @@ with sync_playwright() as playwright:
                 "expected_value": profile_value,
                 "actual_value": actual_value
             })
+
+        location_target = page.get_by_role(
+            "textbox",
+            name="Location",
+            exact=True
+        )
+
+        location_target.fill(profile["location_search"])
+
+        location_options = page.get_by_role(
+            "listbox",
+            name="Location",
+            exact=True
+        )
+
+        selected_option = location_options.get_by_role(
+            "option",
+            name=profile["location_option"],
+            exact=True
+        )
+
+        selected_option.click()
+
+        location_options.wait_for(state="hidden")
+
+        actual_location = location_target.input_value()
+        print("Location after selection:", actual_location)
+
+        if actual_location != profile["location_option"]:
+            raise ValueError(
+                f"Location value differs from the expected label: "
+                f"{actual_location!r}"
+            )
+
+        execution_results.append({
+            "field": "Location",
+            "status": "matched",
+            "expected_value": profile["location_option"],
+            "actual_value": actual_location
+        })
+
+        print("Location: verified")
 
         page.get_by_text(
             report["question"],
