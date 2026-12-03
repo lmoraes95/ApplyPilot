@@ -20,6 +20,10 @@ def preview_live_mapping(url):
 
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
+            for field in observation["fields"]:
+                if field["tag"] == "textarea" and field["visible"]:
+                    print("Textarea:", field["control_ref"])
+                    print("Nearby text:", field["nearby_text"])
 
             candidates = get_mapping_candidates(observation)
             print("Candidate controls:", len(candidates))

@@ -81,6 +81,34 @@ def observe_fields(page, observation_id):
             """)
            }
 
+        field_info["nearby_text"] = []
+
+        if field_info["tag"] == "textarea" and field_info["visible"]:
+            field_info["nearby_text"] = field.evaluate("""
+                (element) => {
+                    const results = [];
+                    let container = element.parentElement;
+
+                    for (
+                        let depth = 1;
+                        container && depth <= 4;
+                        depth++, container = container.parentElement
+                    ) {
+                        const text = (container.innerText || "").trim();
+
+                        if (
+                            text &&
+                            text.length <= 400 &&
+                            !results.includes(text)
+                        ) {
+                            results.push(text);
+                        }
+                    }
+
+                    return results;
+                }
+            """)
+
             #we need to also label all fields from dropdown menus
         field_info["options"] = []
         if field_info["tag"] == "select":
