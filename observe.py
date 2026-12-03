@@ -87,6 +87,31 @@ def observe_page(page):
 
     return observation, target_registry
 
+def resolve_target(observation, target_registry, control_ref):
+    expected_prefix = (
+        observation["observation_id"] + "_control_"
+    )
+
+    if not isinstance(control_ref, str):
+        raise ValueError("Control reference must be a string.")
+
+    if not control_ref.startswith(expected_prefix):
+        raise ValueError(
+            "Control reference belongs to a different observation."
+        )
+
+    if control_ref not in target_registry:
+        raise ValueError("Unknown control reference.")
+
+    target = target_registry[control_ref]
+
+    if target.count() != 1:
+        raise ValueError(
+            "Control is missing or ambiguous; observe the page again."
+        )
+
+    return target
+
 def inspect_page(
     url,
     screenshot_path,
@@ -107,14 +132,11 @@ def inspect_page(
             observation, target_registry = observe_page(page)
 
             for field_info in observation["fields"]:
-                control_ref = field_info["control_ref"]
-                target = target_registry[control_ref]
-
-                if target.count() != 1:
-                    raise ValueError(
-                        f"Reference does not identify one control: "
-                        f"{control_ref}"
-                    )
+                resolve_target(
+                    observation,
+                    target_registry,
+                    field_info["control_ref"]
+                )
 
             print(
                 "Registered controls:",
