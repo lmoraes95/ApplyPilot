@@ -4,28 +4,24 @@ from playwright.sync_api import sync_playwright
 
 
 # Load the generated answer.
-with open(
-    "data/private/review_report.json",
-    "r",
-    encoding="utf-8"
-) as file:
+with open("data/private/review_report.json","r",encoding="utf-8") as file:
     report = json.load(file)
 
 
 # Load the application URL captured by the observer.
-with open(
-    "artifacts/obie_observation.json",
-    "r",
-    encoding="utf-8"
-) as file:
+with open("artifacts/obie_observation.json","r",encoding="utf-8") as file:
     application_observation = json.load(file)
 
-with open(
-    "data/private/profile.json",
-    "r",
-    encoding="utf-8"
-) as file:
+with open("data/private/profile.json","r",encoding="utf-8") as file:
     profile = json.load(file)
+
+project_dir = Path(__file__).resolve().parent
+resume_path = project_dir / profile["resume_path"]
+
+if not resume_path.is_file():
+    raise FileNotFoundError(
+        f"Resume file not found: {resume_path}"
+    )
 
 
 # Check the draft before opening the browser.
@@ -45,6 +41,36 @@ with sync_playwright() as playwright:
 
     try:
         page.goto(application_observation["url"])
+        page.get_by_role(
+            "textbox",
+            name="First name",
+            exact=True
+        ).wait_for(state="visible")
+
+        resume_target = page.get_by_test_id("input-resume")
+        resume_target.set_input_files(str(resume_path))
+
+        upload_message = (
+            f"File {resume_path.name} uploaded successfully"
+        )
+
+        page.get_by_role("status").filter(
+            has_text=upload_message
+        ).wait_for(state="visible", timeout=60000)
+
+        print("Résumé upload confirmed.")
+
+        page.get_by_role("status").filter(
+            has_text="Résumé parsing was successful."
+        ).wait_for(state="visible", timeout=60000)
+
+        print("Résumé parsing confirmed.")
+
+        execution_results.append({
+            "field": "Résumé",
+            "status": "uploaded_and_parsed",
+            "filename": resume_path.name
+        })
 
         profile_fields = [
             {"label": "First name", "profile_key": "first_name"},
