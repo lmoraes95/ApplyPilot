@@ -1,10 +1,35 @@
 import sys
 from playwright.sync_api import sync_playwright
 from observe import observe_page, resolve_target
-from mapper import get_mapping_candidates, map_profile_fields
+from mapper import get_mapping_candidates, map_profile_fields, plan_radio_choice
 import json
 from pathlib import Path
 
+def preview_radio_choices(fields, fact):
+    groups = {}
+
+    for field in fields:
+        if field["type"] != "radio" or not field["visible"] or not field["enabled"]:
+            continue
+
+        question = field.get("group_question")
+        if not question:
+            continue
+
+        group_key = (field["name"], question)
+        groups.setdefault(group_key, []).append(field)
+
+    for (_, question), options in groups.items():
+        selected_ref = plan_radio_choice(question, options, fact)
+
+        if selected_ref is None:
+            print(f"{question} -> needs_input")
+            continue
+
+        for option in options:
+            if option["control_ref"] == selected_ref:
+                print(f"{question} -> proposed: {option['label']}")
+                break
 
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
@@ -20,6 +45,22 @@ def preview_live_mapping(url,report_path=None):
 
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
+            visible_fields = [
+                field for field in observation["fields"]
+                if field["visible"] and field["enabled"]
+            ]
+
+            print("Visible controls:", len(visible_fields))
+
+            for field in visible_fields:
+                print(
+                    field["control_ref"].split("_")[-1],
+                    field["tag"],
+                    field["type"],
+                    f"label={field['label']!r}",
+                    f"placeholder={field['placeholder']!r}",
+                    f"accessibility={field['accessibility']!r}"
+                )
             for field in observation["fields"]:
                 if field["tag"] == "textarea" and field["visible"]:
                     print("Textarea:", field["control_ref"])
@@ -77,6 +118,9 @@ def preview_live_mapping(url,report_path=None):
                 matched_count += 1
 
             print("Resolved mappings:", matched_count)
+            fact = input("Fact for this application (Enter to skip): ").strip()
+            if fact:
+                preview_radio_choices(observation["fields"], fact)
             if report_path is not None:
                 with open(report_path, "r", encoding="utf-8") as file:
                     report = json.load(file)
