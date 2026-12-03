@@ -4,6 +4,7 @@ from observe import observe_page, resolve_target
 from mapper import get_mapping_candidates, map_profile_fields, plan_radio_choice
 import json
 from pathlib import Path
+from mapper import choose_option_number
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -34,6 +35,46 @@ def preview_radio_choices(fields, fact):
                 proposals.append((question, option["label"], selected_ref))
                 break
     return proposals
+
+
+def review_dropdown_choices(observation, target_registry, fact):
+    for field in observation["fields"]:
+        if field["tag"] != "select" or not field["visible"] or not field["enabled"]:
+            continue
+
+        question = field["label"]
+        if not question:
+            continue
+
+        target = resolve_target(observation, target_registry, field["control_ref"])
+        if target.get_attribute("multiple") is not None:
+            continue
+
+        labels = []
+        for option in field["options"]:
+            label = option["text"].strip()
+            if label and option["value"] != "":
+                labels.append(label)
+
+        number = choose_option_number(question, labels, fact)
+        if number is None:
+            continue
+
+        label = labels[number - 1]
+        if labels.count(label) != 1:
+            print(f"{question}: ambiguous option {label!r}; skipped")
+            continue
+
+        confirm = input(f"Select {label!r} for {question!r}? [y/N]: ")
+        if confirm.strip().lower() != "y":
+            continue
+
+        target.select_option(label=label)
+        actual = target.locator("option:checked").inner_text().strip()
+        if actual != label:
+            raise ValueError(f"{question}: expected {label!r}, read back {actual!r}")
+
+        print(f"{question} -> {actual}: selected and verified")
 
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
@@ -142,6 +183,8 @@ def preview_live_mapping(url,report_path=None):
                             raise ValueError(f"Radio selection failed: {question}")
 
                         print(f"{question} -> {label}: selected and verified")
+
+                review_dropdown_choices(observation, target_registry, fact)
             if report_path is not None:
                 with open(report_path, "r", encoding="utf-8") as file:
                     report = json.load(file)
