@@ -275,6 +275,21 @@ def choose_option_number(question, labels, fact):
 
     return number
 
+def plan_choice_from_facts(question, labels, facts):
+    evidence = {}
+
+    for fact in facts:
+        number = choose_option_number(question, labels, fact)
+        if number is not None:
+            evidence.setdefault(number, []).append(fact)
+
+    if not evidence:
+        return {"status": "needs_input", "choices": {}}
+
+    if len(evidence) > 1:
+        return {"status": "conflict", "choices": evidence}
+
+    return {"status": "proposed", "choices": evidence}
 
 def plan_radio_choice(question, options, fact):
     labels = [option["label"] for option in options]
