@@ -28,9 +28,21 @@ def observe_fields(page, observation_id):
             f'[data-applypilot-ref="{control_ref}"]'
         )
 
-        if field.count() != 1:
+        match_count = field.count()
+
+        if match_count != 1:
+            print("Observation interrupted.")
+            print("Control reference:", control_ref)
+            print("Matching elements:", match_count)
+            print("Controls initially discovered:", len(control_refs))
+            print(
+                "Controls currently on the page:",
+                page.locator("input, textarea, select").count()
+            )
+
             raise ValueError(
-                f"Control changed during observation: {control_ref}"
+                f"Expected one control for {control_ref}; "
+                f"found {match_count}."
             )
         field_info = {
             "control_ref": control_ref,
@@ -198,28 +210,15 @@ def inspect_page(
 
 
 if __name__ == "__main__":
-    job_id = "1d41e29d-d002-4f03-a5c0-78a94585eaed"
-
-    base_url = f"https://ats.rippling.com/obie/jobs/{job_id}"
-
-    job_url = f"{base_url}?jobSite=LinkedIn"
-
     application_url = (
-        f"{base_url}/apply"
-        f"?jobSite=LinkedIn&jobBoardSlug=obie"
-        f"&jobId={job_id}&step=application"
-    )
-
-    inspect_page(
-        job_url,
-        "artifacts/obie_job.png",
-        "artifacts/obie_job.json",
-        ready_role="heading"
+        "https://www.turnberrysolutions.com/careers/salesforce/"
+        "a4cTO000002ZMfdYAG/"
+        "?referrer=LinkedIn#application-form"
     )
 
     inspect_page(
         application_url,
-        "artifacts/obie_page.png",
-        "artifacts/obie_observation.json",
+        "artifacts/turnberry_page.png",
+        "artifacts/turnberry_observation.json",
         ready_role="textbox"
     )
