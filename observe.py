@@ -1,9 +1,11 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 from uuid import uuid4
+
 import json
 
-
+class ObservationChangedError(ValueError):
+    pass
 
 def observe_fields(page, observation_id):
     fields = page.locator("input, textarea, select")
@@ -40,10 +42,10 @@ def observe_fields(page, observation_id):
                 page.locator("input, textarea, select").count()
             )
 
-            raise ValueError(
+            raise ObservationChangedError(
                 f"Expected one control for {control_ref}; "
                 f"found {match_count}."
-            )
+                )
         field_info = {
             "control_ref": control_ref,
             "name": field.get_attribute("name"),
@@ -95,24 +97,37 @@ def observe_fields(page, observation_id):
 
     return field_inventory, target_registry
 
-def observe_page(page):
-    observation_id = f"obs_{uuid4().hex}"
+def observe_page(page, max_attempts=3):
+    for attempt in range(1, max_attempts + 1):
+        observation_id = f"obs_{uuid4().hex}"
 
-    field_inventory, target_registry = observe_fields(
-        page,
-        observation_id
-    )
+        try:
+            field_inventory, target_registry = observe_fields(
+                page,
+                observation_id
+            )
+        except ObservationChangedError as error:
+            print(
+                f"Observation attempt {attempt}/{max_attempts} "
+                f"interrupted: {error}"
+            )
 
-    observation = {
-        "observation_id": observation_id,
-        "url": page.url,
-        "title": page.title(),
-        "page_text": page.locator("body").inner_text(),
-        "accessibility": page.locator("body").aria_snapshot(),
-        "fields": field_inventory
-    }
+            if attempt == max_attempts:
+                raise
 
-    return observation, target_registry
+            page.wait_for_timeout(500)
+            continue
+
+        observation = {
+            "observation_id": observation_id,
+            "url": page.url,
+            "title": page.title(),
+            "page_text": page.locator("body").inner_text(),
+            "accessibility": page.locator("body").aria_snapshot(),
+            "fields": field_inventory
+        }
+
+        return observation, target_registry
 
 def resolve_target(observation, target_registry, control_ref):
     expected_prefix = (
