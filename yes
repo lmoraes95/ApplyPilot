@@ -1,0 +1,71 @@
+[1mdiff --git a/execute.py b/execute.py[m
+[1mindex 76c19db..870adf3 100644[m
+[1m--- a/execute.py[m
+[1m+++ b/execute.py[m
+[36m@@ -4,29 +4,25 @@[m [mfrom playwright.sync_api import sync_playwright[m
+ [m
+ [m
+ # Load the generated answer.[m
+[31m-with open([m
+[31m-    "data/private/review_report.json",[m
+[31m-    "r",[m
+[31m-    encoding="utf-8"[m
+[31m-) as file:[m
+[32m+[m[32mwith open("data/private/review_report.json","r",encoding="utf-8") as file:[m
+     report = json.load(file)[m
+ [m
+ [m
+ # Load the application URL captured by the observer.[m
+[31m-with open([m
+[31m-    "artifacts/obie_observation.json",[m
+[31m-    "r",[m
+[31m-    encoding="utf-8"[m
+[31m-) as file:[m
+[32m+[m[32mwith open("artifacts/obie_observation.json","r",encoding="utf-8") as file:[m
+     application_observation = json.load(file)[m
+ [m
+[31m-with open([m
+[31m-    "data/private/profile.json",[m
+[31m-    "r",[m
+[31m-    encoding="utf-8"[m
+[31m-) as file:[m
+[32m+[m[32mwith open("data/private/profile.json","r",encoding="utf-8") as file:[m
+     profile = json.load(file)[m
+ [m
+[32m+[m[32mproject_dir = Path(__file__).resolve().parent[m
+[32m+[m[32mresume_path = project_dir / profile["resume_path"][m
+[32m+[m
+[32m+[m[32mif not resume_path.is_file():[m
+[32m+[m[32m    raise FileNotFoundError([m
+[32m+[m[32m        f"Resume file not found: {resume_path}"[m
+[32m+[m[32m    )[m
+[32m+[m
+ [m
+ # Check the draft before opening the browser.[m
+ if report["status"] != "needs_review":[m
+[36m@@ -45,6 +41,25 @@[m [mwith sync_playwright() as playwright:[m
+ [m
+     try:[m
+         page.goto(application_observation["url"])[m
+[32m+[m[32m        page.get_by_role([m
+[32m+[m[32m            "textbox",[m
+[32m+[m[32m            name="First name",[m
+[32m+[m[32m            exact=True[m
+[32m+[m[32m        ).wait_for(state="visible")[m
+[32m+[m
+[32m+[m[32m        resume_target = page.get_by_test_id("input-resume")[m
+[32m+[m[32m        resume_target.set_input_files(str(resume_path))[m
+[32m+[m
+[32m+[m[32m        print("\n--- Immediately after selecting the résumé ---")[m
+[32m+[m[32m        print(page.locator("body").aria_snapshot())[m
+[32m+[m
+[32m+[m[32m        input([m
+[32m+[m[32m            "Wait for the progress indicator to finish, then "[m
+[32m+[m[32m            "press Enter here in the terminal..."[m
+[32m+[m[32m        )[m
+[32m+[m
+[32m+[m[32m        print("\n--- After résumé processing ---")[m
+[32m+[m[32m        print(page.locator("body").aria_snapshot())[m
+ [m
+         profile_fields = [[m
+             {"label": "First name", "profile_key": "first_name"},[m

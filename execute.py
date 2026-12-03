@@ -147,6 +147,22 @@ with sync_playwright() as playwright:
 
         print("Location: verified")
 
+        sponsorship_target = page.get_by_role(
+            "combobox",
+            name="Select",
+            exact=True
+        )
+
+        sponsorship_target.click()
+
+        input(
+            "Wait for the sponsorship options to appear, "
+            "then press Enter here without selecting one..."
+        )
+
+        print("\n--- Sponsorship dropdown options ---")
+        print(page.locator("body").aria_snapshot())
+
         page.get_by_text(
             report["question"],
             exact=False

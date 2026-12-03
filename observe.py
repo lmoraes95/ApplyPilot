@@ -3,52 +3,6 @@ from pathlib import Path
 import json
 
 
-test_profile = {
-    "full_name": "Leon Moraes",
-    "email": "moraes.data@gmail.com",
-    "work_arrangement": "remote"
-}
-
-
-field_aliases = {
-    "applicant_name": "full_name",
-    "email_address": "email",
-    "preferred_work_arrangement": "work_arrangement"
-}
-
-
-def build_fill_plan(field_inventory, profile, field_aliases):
-    fill_plan = []
-    for field_info in field_inventory:
-        field_name = field_info["name"]
-        answer = profile.get(field_name)
-    
-        if answer is None or answer == "":
-            status = "needs_input"
-    
-    
-        elif field_info["tag"] == "select":
-            allowed_values = []
-            for option in field_info["options"]:
-                allowed_values.append(option["value"])
-            if answer in allowed_values:
-                status = "ready"
-            else:
-                status = "invalid_option"
-    
-    
-        else:
-            status = "ready"
-    
-        plan_item = {"field_name":field_name,
-                        "answer":answer,
-                        "status":status,
-                        "id": field_info["id"],
-                        "tag":field_info["tag"]}
-        fill_plan.append(plan_item)
-
-    return fill_plan
-
 
 def observe_fields(page):
     fields = page.locator("input, textarea, select")
@@ -88,77 +42,66 @@ def observe_fields(page):
 
     return field_inventory
 
+def observe_page(page):
+    field_inventory = observe_fields(page)
 
-def execute_fill_plan(page, fill_plan):
-    execution_results = []
+    observation = {
+        "url": page.url,
+        "title": page.title(),
+        "page_text": page.locator("body").inner_text(),
+        "accessibility": page.locator("body").aria_snapshot(),
+        "fields": field_inventory
+    }
 
-    for item in fill_plan:
-        if item["status"] != "ready":
-            result = {
-                "field_name": item["field_name"],
-                "status": item["status"],
-                "expected_value": item["answer"],
-                "actual_value": None
-            }
-            execution_results.append(result)
-            continue
+    return observation
 
-        target = page.locator(f'#{item["id"]}')
-
-        if item["tag"] == "select":
-            target.select_option(value=item["answer"])
-        else:
-            target.fill(item["answer"])
-
-        actual_value = target.input_value()
-
-        if actual_value == item["answer"]:
-            verification = "matched"
-        else:
-            verification = "mismatch"
-
-        print(f"{item['field_name']}: {verification}")
-
-        result = {
-            "field_name": item["field_name"],
-            "status": verification,
-            "expected_value": item["answer"],
-            "actual_value": actual_value
-        }
-        execution_results.append(result)
-
-    return execution_results
-
-def inspect_page(url,screenshot_path,observation_path,ready_role="textbox"):
+def inspect_page(
+    url,
+    screenshot_path,
+    observation_path,
+    ready_role="textbox"
+):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
-        page = browser.new_page()
-        page.goto(url)
-        page.get_by_role(ready_role).first.wait_for(state="visible")
 
-        field_inventory = observe_fields(page)
-        print(field_inventory)
+        try:
+            page = browser.new_page()
+            page.goto(url)
 
-        observation = {
-            "url": page.url,
-            "title": page.title(),
-            "page_text": page.locator("body").inner_text(),
-            "accessibility": page.locator("body").aria_snapshot(),
-            "fields": field_inventory
-            }
-        
-        print(observation["accessibility"])
-        
-        Path(observation_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(screenshot_path).parent.mkdir(parents=True, exist_ok=True)
+            page.get_by_role(ready_role).first.wait_for(
+                state="visible"
+            )
 
-        with open(observation_path, "w", encoding="utf-8") as file:
-            json.dump(observation, file, indent=2)  
-        
+            observation = observe_page(page)
 
-        page.screenshot(path=screenshot_path)
-        browser.close()
+            print("Page:", observation["title"])
+            print("Fields found:", len(observation["fields"]))
 
+            Path(observation_path).parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+            Path(screenshot_path).parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            with open(
+                observation_path,
+                "w",
+                encoding="utf-8"
+            ) as file:
+                json.dump(
+                    observation,
+                    file,
+                    indent=2,
+                    ensure_ascii=False
+                )
+
+            page.screenshot(path=screenshot_path)
+
+        finally:
+            browser.close()
 
 
 
