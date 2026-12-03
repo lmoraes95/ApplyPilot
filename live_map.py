@@ -19,6 +19,8 @@ def preview_radio_choices(fields, fact):
         group_key = (field["name"], question)
         groups.setdefault(group_key, []).append(field)
 
+    proposals = []
+
     for (_, question), options in groups.items():
         selected_ref = plan_radio_choice(question, options, fact)
 
@@ -29,7 +31,9 @@ def preview_radio_choices(fields, fact):
         for option in options:
             if option["control_ref"] == selected_ref:
                 print(f"{question} -> proposed: {option['label']}")
+                proposals.append((question, option["label"], selected_ref))
                 break
+    return proposals
 
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
@@ -120,7 +124,24 @@ def preview_live_mapping(url,report_path=None):
             print("Resolved mappings:", matched_count)
             fact = input("Fact for this application (Enter to skip): ").strip()
             if fact:
-                preview_radio_choices(observation["fields"], fact)
+                proposals = preview_radio_choices(observation["fields"], fact)
+
+                if len(proposals) == 1:
+                    question, label, control_ref = proposals[0]
+                    confirm = input(
+                        f"Select '{label}' for '{question}'? [y/N]: "
+                    ).strip().lower()
+
+                    if confirm == "y":
+                        target = resolve_target(
+                            observation, target_registry, control_ref
+                        )
+                        target.check()
+
+                        if not target.is_checked():
+                            raise ValueError(f"Radio selection failed: {question}")
+
+                        print(f"{question} -> {label}: selected and verified")
             if report_path is not None:
                 with open(report_path, "r", encoding="utf-8") as file:
                     report = json.load(file)
