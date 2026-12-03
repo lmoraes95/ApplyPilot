@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 
-def preview_live_mapping(url):
+def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
 
@@ -77,13 +77,65 @@ def preview_live_mapping(url):
                 matched_count += 1
 
             print("Resolved mappings:", matched_count)
+            if report_path is not None:
+                with open(report_path, "r", encoding="utf-8") as file:
+                    report = json.load(file)
+
+                question = report.get("question")
+                answer = report.get("answer")
+
+                if report.get("status") != "needs_review":
+                    raise ValueError("Draft is not ready for review.")
+
+                if not isinstance(question, str) or not question.strip():
+                    raise ValueError("Draft question is missing.")
+
+                if not isinstance(answer, str) or not answer.strip():
+                    raise ValueError("Draft answer is missing.")
+
+                matches = []
+
+                for field in observation["fields"]:
+                    if (
+                        field["tag"] != "textarea"
+                        or not field["visible"]
+                        or not field["enabled"]
+                    ):
+                        continue
+
+                    for nearby_text in field["nearby_text"]:
+                        if nearby_text.strip() == question.strip():
+                            matches.append(field)
+                            break
+
+                if len(matches) != 1:
+                    raise ValueError(
+                        f"Expected one textarea for the question; "
+                        f"found {len(matches)}."
+                    )
+
+                draft_target = resolve_target(
+                    observation,
+                    target_registry,
+                    matches[0]["control_ref"]
+                )
+
+                draft_target.fill(answer)
+
+                if draft_target.input_value() != answer:
+                    raise ValueError("Draft answer did not match after filling.")
+
+                print("Draft answer: filled and verified")
 
         finally:
             browser.close()
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python live_map.py application_url")
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit(
+            "Usage: python live_map.py application_url [report_path]"
+        )
 
-    preview_live_mapping(sys.argv[1])
+    report_path = sys.argv[2] if len(sys.argv) == 3 else None
+    preview_live_mapping(sys.argv[1], report_path)
