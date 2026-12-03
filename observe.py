@@ -1,14 +1,39 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
+from uuid import uuid4
 import json
 
 
 
-def observe_fields(page):
+def observe_fields(page, observation_id):
     fields = page.locator("input, textarea, select")
     field_inventory = []
-    for field in fields.all():
+    target_registry = {}
+
+    control_refs = fields.evaluate_all(
+        """
+        (elements, observationId) => {
+            return elements.map((element, index) => {
+                const reference = observationId + "_control_" + index;
+                element.setAttribute("data-applypilot-ref", reference);
+                return reference;
+            });
+        }
+        """,
+        observation_id
+    )
+
+    for control_ref in control_refs:
+        field = page.locator(
+            f'[data-applypilot-ref="{control_ref}"]'
+        )
+
+        if field.count() != 1:
+            raise ValueError(
+                f"Control changed during observation: {control_ref}"
+            )
         field_info = {
+            "control_ref": control_ref,
             "name": field.get_attribute("name"),
             "id": field.get_attribute("id"),
             "type": field.get_attribute("type"),
@@ -39,13 +64,20 @@ def observe_fields(page):
                 field_info["options"].append(option_info)
 
         field_inventory.append(field_info)
+        target_registry[control_ref] = field
 
-    return field_inventory
+    return field_inventory, target_registry
 
 def observe_page(page):
-    field_inventory = observe_fields(page)
+    observation_id = f"obs_{uuid4().hex}"
+
+    field_inventory, target_registry = observe_fields(
+        page,
+        observation_id
+    )
 
     observation = {
+        "observation_id": observation_id,
         "url": page.url,
         "title": page.title(),
         "page_text": page.locator("body").inner_text(),
@@ -53,7 +85,7 @@ def observe_page(page):
         "fields": field_inventory
     }
 
-    return observation
+    return observation, target_registry
 
 def inspect_page(
     url,
@@ -72,22 +104,36 @@ def inspect_page(
                 state="visible"
             )
 
-            observation = observe_page(page)
+            observation, target_registry = observe_page(page)
+
+            for field_info in observation["fields"]:
+                control_ref = field_info["control_ref"]
+                target = target_registry[control_ref]
+
+                if target.count() != 1:
+                    raise ValueError(
+                        f"Reference does not identify one control: "
+                        f"{control_ref}"
+                    )
+
+            print(
+                "Registered controls:",
+                len(target_registry)
+            )
 
             print("Page:", observation["title"])
             print("Fields found:", len(observation["fields"]))
 
-            Path(observation_path).parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-            Path(screenshot_path).parent.mkdir(
+            project_dir = Path(__file__).resolve().parent
+            output_path = project_dir / observation_path
+
+            output_path.parent.mkdir(
                 parents=True,
                 exist_ok=True
             )
 
             with open(
-                observation_path,
+                output_path,
                 "w",
                 encoding="utf-8"
             ) as file:
@@ -98,7 +144,16 @@ def inspect_page(
                     ensure_ascii=False
                 )
 
-            page.screenshot(path=screenshot_path)
+            print("Saved observation to:", output_path)
+            print("Observation ID:", observation["observation_id"])
+
+            screenshot_output = project_dir / screenshot_path
+            screenshot_output.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            page.screenshot(path=str(screenshot_output))
 
         finally:
             browser.close()
