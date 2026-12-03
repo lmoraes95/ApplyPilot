@@ -120,6 +120,17 @@ def observe_fields(page, observation_id):
                 }
                 field_info["options"].append(option_info)
 
+        if field_info["type"] in ("radio", "checkbox"):
+            field_info["group_question"] = field.evaluate("""
+                (element) => {
+                    const group = element.closest("fieldset");
+                    if (!group) return null;
+
+                    const legend = group.querySelector(":scope > legend");
+                    return legend?.innerText.trim() || null;
+                }
+            """)
+
         field_inventory.append(field_info)
         target_registry[control_ref] = field
 
