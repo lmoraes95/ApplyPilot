@@ -1,9 +1,9 @@
 import sys
-
 from playwright.sync_api import sync_playwright
-
 from observe import observe_page, resolve_target
 from mapper import get_mapping_candidates, map_profile_fields
+import json
+from pathlib import Path
 
 
 def preview_live_mapping(url):
@@ -30,6 +30,14 @@ def preview_live_mapping(url):
             # Ask the model to classify these observed controls.
             plan = map_profile_fields(candidates)
 
+            profile_path = (
+                Path(__file__).resolve().parent
+                / "data/private/profile.json"
+            )
+
+            with open(profile_path, "r", encoding="utf-8") as file:
+                profile = json.load(file)
+
             matched_count = 0
 
             for mapping in plan.mappings:
@@ -47,12 +55,21 @@ def preview_live_mapping(url):
                     raise ValueError(
                         "Control availability changed; observe again."
                     )
+                value = profile.get(mapping.profile_key)
 
-                print(
-                    f"{mapping.profile_key} -> "
-                    f"{mapping.control_ref}: live target found"
-                )
+                if not isinstance(value, str) or not value.strip():
+                    print(f"{mapping.profile_key}: no profile value; skipped")
+                    continue
 
+                target.fill(value)
+
+                if target.input_value() != value:
+                    raise ValueError(
+                        f"Filled value did not match for "
+                        f"{mapping.profile_key}"
+                    )
+
+                print(f"{mapping.profile_key}: filled and verified")
                 matched_count += 1
 
             print("Resolved mappings:", matched_count)
