@@ -251,7 +251,7 @@ def preview_combobox_question(fields, fact):
     print(f"Control reference: {field['control_ref']}")
     return field
 
-def preview_live_mapping(url, report_path=None, application_facts=()):
+def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
 
@@ -281,6 +281,40 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
                 print("  Label:", field["label"])
                 print("  Nearby text:", field["nearby_text"])
 
+            if resume_path is not None:
+                if resume_ref is None:
+                    raise ValueError("Could not identify one resume upload field.")
+
+                resume_file = resume_path.expanduser().resolve()
+                if not resume_file.is_file():
+                    raise FileNotFoundError(f"Resume file not found: {resume_file}")
+
+                target = resolve_target(observation, target_registry, resume_ref)
+                selection = target.evaluate_handle("""
+                    input => {
+                        const record = { names: [] };
+                        const capture = () => {
+                            if (record.names.length === 0) {
+                                record.names = Array.from(input.files, file => file.name);
+                            }
+                        };
+                        input.addEventListener("input", capture, {capture: true, once: true});
+                        input.addEventListener("change", capture, {capture: true, once: true});
+                        return record;
+                    }
+                """)
+
+                try:
+                    target.set_input_files(str(resume_file))
+                    names = selection.evaluate("record => record.names")
+                finally:
+                    selection.dispose()
+
+                if names != [resume_file.name]:
+                    raise ValueError(f"Resume selection unconfirmed. Recorded files: {names}")
+
+                print(f"Browser selected resume file: {resume_file.name}")
+                observation, target_registry = observe_page(page)
 
             visible_fields = [
                 field for field in observation["fields"]
@@ -433,6 +467,7 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
 
         finally:
             browser.close()
+    
 
 
 if __name__ == "__main__":
@@ -440,6 +475,8 @@ if __name__ == "__main__":
     parser.add_argument("url")
     parser.add_argument("report_path", nargs="?")
     parser.add_argument("--fact", action="append", default=[])
+    parser.add_argument("--resume", type=Path, help="Attach this resume to the identified field")
     args = parser.parse_args()
+    
 
-    preview_live_mapping(args.url, args.report_path, args.fact)
+    preview_live_mapping(args.url, args.report_path, args.fact, resume_path=args.resume)
