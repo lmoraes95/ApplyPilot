@@ -237,6 +237,25 @@ def choose_option_number(question, labels, fact):
     for number, label in enumerate(labels, start=1):
         numbered_options.append({"number": number, "text": label})
 
+    normalized_question = question.casefold().replace("*", "").strip()
+    normalized_question = normalized_question.removesuffix("(required)").strip()
+
+    if normalized_question in {"state", "home state", "state of residence"}:
+        match = re.fullmatch(
+            r"(?:my (?:home )?state is|my state of residence is|i live in)\s+(.+)",
+            fact.strip().rstrip("."),
+            flags=re.IGNORECASE,
+        )
+        if match is None:
+            return None
+
+        stated_place = match.group(1).strip().casefold()
+        for number, label in enumerate(labels, start=1):
+            if label.strip().casefold() == stated_place:
+                return number
+
+        return None
+
     response = chat(
         model="qwen3:8b",
         messages=[
