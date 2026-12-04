@@ -145,7 +145,15 @@ def review_and_apply_choices(observation, target_registry, facts):
                 raise ValueError(f"Checkbox lost its selection: {choice['label']}")
             print(f"{choice['label']}: still checked after all selections")
 
-            
+def review_profile_mapping(candidate, key):
+    question = candidate.get("label") or candidate.get("placeholder")
+    if not question or not question.strip():
+        return False
+
+    print(f"\nApplication field: {question}")
+    reply = input(f"Fill this field with your {key}? [y/N]: ")
+    return reply.strip().lower() == "y"
+
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
@@ -188,7 +196,19 @@ def preview_live_mapping(url,report_path=None):
                 raise ValueError("No eligible text controls found.")
 
             # Ask the model to classify these observed controls.
-            plan = map_profile_fields(candidates)
+            plan = map_profile_fields(candidates, review_mapping=review_profile_mapping)
+
+            candidate_refs = {candidate["control_ref"] for candidate in candidates}
+
+            for field in observation["fields"]:
+                if "linkedin" in (field["label"] or "").casefold():
+                    ref = field["control_ref"]
+                    print("LinkedIn included in candidates:", ref in candidate_refs)
+
+                    for mapping in plan.mappings:
+                        if mapping.control_ref == ref:
+                            print("LinkedIn mapping:", mapping.profile_key)
+                            print("Reason:", mapping.reason)
 
             profile_path = (
                 Path(__file__).resolve().parent

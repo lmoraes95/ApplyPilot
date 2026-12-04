@@ -107,7 +107,7 @@ def find_radio_option(fields, question, answer):
     return matches[0]
 
 
-def map_profile_batch(candidates):
+def map_profile_batch(candidates, *, review_mapping=None):
     short_to_full = {}
     model_candidates = []
 
@@ -196,43 +196,40 @@ return null for option_number.
         for candidate in model_candidates
     }
 
-    used_keys = set()
 
     for mapping in plan.mappings:
         # The reference is still field_0, field_1, etc. here.
         candidate = candidates_by_short_ref[mapping.control_ref]
         supported_key = supported_core_key(candidate)
 
-        if (
-            mapping.profile_key != "unmapped"
-            and mapping.profile_key != supported_key
-        ):
-            mapping.profile_key = "unmapped"
-            mapping.reason = (
-                "The field description does not support this "
-                "profile-key assignment."
-            )
+        print(
+            f"{candidate['label'] or candidate['placeholder']!r} | "
+            f"model={mapping.profile_key!r} | alias={supported_key!r}"
+        )
 
-        if mapping.profile_key != "unmapped":
-            if mapping.profile_key in used_keys:
-                raise ValueError(
-                    f"Ambiguous duplicate mapping: {mapping.profile_key}"
-                )
-            used_keys.add(mapping.profile_key)
+        if mapping.profile_key != "unmapped" and mapping.profile_key != supported_key:
+            accepted = False
+
+            if supported_key is None and review_mapping is not None:
+                accepted = review_mapping(candidate, mapping.profile_key)
+
+            if not accepted:
+                mapping.profile_key = "unmapped"
+                mapping.reason = "The proposed mapping was not confirmed."
 
         # Restore the original reference only after checking the candidate.
         mapping.control_ref = short_to_full[mapping.control_ref]
 
     return plan
 
-def map_profile_fields(candidates):
+def map_profile_fields(candidates, *, review_mapping=None):
     batch_size = 6
     mappings = []
     used_keys = set()
 
     for start in range(0, len(candidates), batch_size):
         batch = candidates[start:start + batch_size]
-        batch_plan = map_profile_batch(batch)
+        batch_plan = map_profile_batch(batch, review_mapping=review_mapping)
 
         for mapping in batch_plan.mappings:
             key = mapping.profile_key
