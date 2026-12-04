@@ -1,7 +1,7 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 from uuid import uuid4
-
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 import json
 
 class ObservationChangedError(ValueError):
@@ -154,7 +154,7 @@ def observe_page(page, max_attempts=3):
                 page,
                 observation_id
             )
-        except ObservationChangedError as error:
+        except (ObservationChangedError, PlaywrightTimeoutError) as error:
             print(
                 f"Observation attempt {attempt}/{max_attempts} "
                 f"interrupted: {error}"
