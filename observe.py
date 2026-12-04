@@ -108,6 +108,22 @@ def observe_fields(page, observation_id):
                     return results;
                 }
             """)
+            
+        elif field_info["type"] == "file":
+            field_info["nearby_text"] = field.evaluate(r"""
+                input => {
+                    const snippets = [];
+                    for (let node = input.parentElement; node; node = node.parentElement) {
+                        if (node.querySelectorAll('input[type="file"]').length > 1) break;
+
+                        const text = (node.innerText || '').trim().replace(/\s+/g, ' ');
+                        if (text && text.length <= 400 && !snippets.includes(text)) {
+                            snippets.push(text);
+                        }
+                    }
+                    return snippets;
+                }
+            """)
 
             #we need to also label all fields from dropdown menus
         field_info["options"] = []
