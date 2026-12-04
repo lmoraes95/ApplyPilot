@@ -14,7 +14,8 @@ class FieldMapping(BaseModel):
         "last_name",
         "email",
         "linkedin_url",
-        "unmapped"
+        "unmapped",
+        "phone"
     ]
     reason: str
 
@@ -86,6 +87,9 @@ def supported_core_key(candidate):
         "linkedin url": "linkedin_url",
         "linkedin profile": "linkedin_url",
         "linkedin profile url": "linkedin_url",
+        "phone": "phone",
+        "phone number": "phone",
+        "mobile phone": "phone"
     }
 
     return aliases.get(description)
@@ -153,6 +157,8 @@ an experience option.
 
 If the fact is related to an option but does not answer the question,
 return null for option_number.
+
+- phone: requests the applicant's own phone number
 """
 
     response = chat(

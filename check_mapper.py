@@ -11,7 +11,9 @@ cases = [
     ("case_05", "Full legal name", None),
     ("case_06", "Reference person's email address", None),
     ("case_07", "Personal website", None),
-    ("case_08", "", None)
+    ("case_08", "", None),
+    ("case_09", "Mobile Phone(Required)", "phone"),
+    ("case_10", "Referring employee's phone number", None)
 ]
 
 candidates = []
@@ -55,4 +57,4 @@ for mapping in plan.mappings:
 if failures:
     raise AssertionError(f"{failures} mapping checks failed.")
 
-print("All eight mapping checks passed.")
+print(f"All {len(cases)} mapping checks passed.")
