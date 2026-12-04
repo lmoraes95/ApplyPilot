@@ -11,6 +11,7 @@ from playwright.sync_api import expect
 import argparse
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from mapper import plan_choice_from_facts,find_resume_upload
+from time import monotonic, sleep
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -333,18 +334,25 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                     raise ValueError(f"Resume selection unconfirmed. Recorded files: {names}")
 
                 print(f"Browser selected resume file: {resume_file.name}")
-                observation, target_registry = observe_page(page)
-                new_messages = [
-                    text.strip()
-                    for text in messages.all_inner_texts()
-                    if text.strip() and text.strip() not in previous_messages
-                ]
+                deadline = monotonic() + 5.0
+                new_messages = []
 
-                for message in new_messages:
-                    print("Page reported:", message)
+                while True:
+                    for text in messages.all_inner_texts():
+                        text = text.strip()
+                        if text and text not in previous_messages and text not in new_messages:
+                            new_messages.append(text)
+                            print("Page reported:", text)
 
-                outcome = resume_upload_outcome(resume_file.name, new_messages)
+                    outcome = resume_upload_outcome(resume_file.name, new_messages)
+                    remaining = deadline - monotonic()
+                    if outcome != "unconfirmed" or remaining <= 0:
+                        break
+
+                    sleep(min(0.2, remaining))
+
                 print("Upload outcome:", outcome)
+                observation, target_registry = observe_page(page)
 
             visible_fields = [
                 field for field in observation["fields"]
