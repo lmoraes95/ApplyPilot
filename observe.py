@@ -131,6 +131,15 @@ def observe_fields(page, observation_id):
                 }
             """)
 
+        if field_info["type"] == "checkbox":
+            field_info["fieldset_index"] = field.evaluate("""
+                (element) => {
+                    const fieldset = element.closest("fieldset");
+                    const fieldsets = element.ownerDocument.querySelectorAll("fieldset");
+                    return Array.from(fieldsets).indexOf(fieldset);
+                }
+            """)
+
         field_inventory.append(field_info)
         target_registry[control_ref] = field
 
