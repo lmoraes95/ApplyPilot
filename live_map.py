@@ -5,6 +5,7 @@ from mapper import get_mapping_candidates, map_profile_fields, plan_radio_choice
 import json
 from pathlib import Path
 from mapper import choose_option_number
+from choice_plan import build_choice_plan
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -75,6 +76,58 @@ def review_dropdown_choices(observation, target_registry, fact):
             raise ValueError(f"{question}: expected {label!r}, read back {actual!r}")
 
         print(f"{question} -> {actual}: selected and verified")
+
+def review_and_apply_choices(observation, target_registry, facts):
+    plan = build_choice_plan(observation["fields"], facts)
+    actions = []
+
+    for item in plan:
+        if item["status"] != "proposed":
+            print(f"{item['question']} -> {item['status']}")
+            continue
+
+        # A proposed answer must identify exactly one choice.
+        choice, = item["choices"]
+        print(f"{item['question']} -> {choice['label']}")
+        print(f"  Supported by: {choice['sources']}")
+        actions.append((item["kind"], item["question"], choice))
+
+    if not actions:
+        return
+
+    confirm = input(f"Apply these {len(actions)} choices? [y/N]: ")
+    if confirm.strip().lower() != "y":
+        return
+
+    for kind, question, choice in actions:
+        target = resolve_target(observation, target_registry, choice["control_ref"])
+        label = choice["label"]
+
+        if kind == "radio":
+            target.check()
+            verified = target.is_checked()
+
+        elif kind == "select":
+            if target.get_attribute("multiple") is not None:
+                raise ValueError(f"Expected a single-choice dropdown: {question}")
+
+            live_labels = target.locator("option").evaluate_all(
+                "(options) => options.map(option => option.label)"
+            )
+            if live_labels.count(label) != 1:
+                raise ValueError(f"Option missing or ambiguous: {question} -> {label}")
+
+            target.select_option(label=label)
+            actual = target.locator("option:checked").evaluate("(option) => option.label")
+            verified = actual == label
+
+        else:
+            raise ValueError(f"Unsupported control kind: {kind}")
+
+        if not verified:
+            raise ValueError(f"Verification failed: {question} -> {label}")
+
+        print(f"{question} -> {label}: selected and verified")
 
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
@@ -163,7 +216,18 @@ def preview_live_mapping(url,report_path=None):
                 matched_count += 1
 
             print("Resolved mappings:", matched_count)
-            fact = input("Fact for this application (Enter to skip): ").strip()
+            facts = []
+            print("Enter one fact per line. Press Enter on a blank line to review.")
+
+            while True:
+                fact = input("Fact: ").strip()
+                if not fact:
+                    break
+                facts.append(fact)
+
+            if facts:
+                observation, target_registry = observe_page(page)
+                review_and_apply_choices(observation, target_registry, facts)
             if fact:
                 proposals = preview_radio_choices(observation["fields"], fact)
 

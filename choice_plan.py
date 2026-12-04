@@ -5,9 +5,9 @@ from pathlib import Path
 from mapper import plan_choice_from_facts
 
 
-def review_choices(fields, facts):
-    radio_groups = {}
-    questions = []
+def build_choice_plan(fields, facts):
+    groups = {}
+    plan = []
 
     for field in fields:
         if not field["visible"] or not field["enabled"]:
@@ -16,27 +16,48 @@ def review_choices(fields, facts):
         if field["type"] == "radio":
             question = field.get("group_question")
             if question:
-                key = (field["name"], question)
-                radio_groups.setdefault(key, []).append(field["label"])
+                key = ("radio", field["name"], question)
+                groups.setdefault(key, []).append(
+                    (field["label"], field["control_ref"])
+                )
 
         elif field["tag"] == "select" and field["label"]:
-            labels = [
-                option["text"].strip()
+            key = ("select", field["control_ref"], field["label"])
+            groups[key] = [
+                (option["text"].strip(), field["control_ref"])
                 for option in field["options"]
                 if option["text"].strip() and option["value"] != ""
             ]
-            questions.append((field["label"], labels))
 
-    for (_, question), labels in radio_groups.items():
-        questions.append((question, labels))
+    for (kind, _, question), options in groups.items():
+        labels = [label for label, ref in options]
+        decision = plan_choice_from_facts(question, labels, facts)
 
-    for question, labels in questions:
-        plan = plan_choice_from_facts(question, labels, facts)
-        print(f"{question} -> {plan['status']}")
-        for number, sources in plan["choices"].items():
-            print(f"  {labels[number - 1]} <- {sources}")
+        choices = []
+        for number, sources in decision["choices"].items():
+            label, control_ref = options[number - 1]
+            choices.append({
+                "label": label,
+                "control_ref": control_ref,
+                "sources": sources,
+            })
+
+        plan.append({
+            "question": question,
+            "kind": kind,
+            "status": decision["status"],
+            "choices": choices,
+        })
+
+    return plan
 
 
+def review_choices(fields, facts):
+    for item in build_choice_plan(fields, facts):
+        print(f"{item['question']} -> {item['status']}")
+        for choice in item["choices"]:
+            print(f"  {item['kind']} {choice['label']} -> {choice['control_ref']}")
+            print(f"  Supported by: {choice['sources']}")
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         raise SystemExit("Usage: python choice_plan.py observation.json fact [fact ...]")
