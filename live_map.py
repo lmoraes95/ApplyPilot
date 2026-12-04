@@ -251,6 +251,21 @@ def preview_combobox_question(fields, fact):
     print(f"Control reference: {field['control_ref']}")
     return field
 
+def resume_upload_outcome(filename, messages):
+    name = filename.casefold()
+    accepted = False
+
+    for message in messages:
+        text = " ".join(message.casefold().split())
+
+        if text.startswith(f"upload rejected: {name} "):
+            return "rejected"
+
+        if text.rstrip(".") == f"file {name} uploaded successfully":
+            accepted = True
+
+    return "accepted" if accepted else "unconfirmed"
+
 def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
@@ -290,6 +305,10 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                     raise FileNotFoundError(f"Resume file not found: {resume_file}")
 
                 target = resolve_target(observation, target_registry, resume_ref)
+                messages = page.get_by_role("status").or_(page.get_by_role("alert"))
+                previous_messages = {
+                    text.strip() for text in messages.all_inner_texts() if text.strip()
+                }
                 selection = target.evaluate_handle("""
                     input => {
                         const record = { names: [] };
@@ -315,6 +334,17 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
 
                 print(f"Browser selected resume file: {resume_file.name}")
                 observation, target_registry = observe_page(page)
+                new_messages = [
+                    text.strip()
+                    for text in messages.all_inner_texts()
+                    if text.strip() and text.strip() not in previous_messages
+                ]
+
+                for message in new_messages:
+                    print("Page reported:", message)
+
+                outcome = resume_upload_outcome(resume_file.name, new_messages)
+                print("Upload outcome:", outcome)
 
             visible_fields = [
                 field for field in observation["fields"]
