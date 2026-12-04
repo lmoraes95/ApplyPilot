@@ -22,6 +22,14 @@ def build_choice_plan(fields, facts):
                     (field["label"], field["control_ref"])
                 )
 
+        elif field["type"] == "checkbox":
+            question = field.get("group_question")
+            fieldset_index = field.get("fieldset_index", -1)
+
+            if question and fieldset_index >= 0:
+                key = ("checkbox", fieldset_index, question)
+                groups.setdefault(key, []).append(field)
+
         elif field["tag"] == "select" and field["label"]:
             key = ("select", field["control_ref"], field["label"])
             groups[key] = [
@@ -31,6 +39,15 @@ def build_choice_plan(fields, facts):
             ]
 
     for (kind, _, question), options in groups.items():
+        if kind == "checkbox":
+            choices = plan_checkbox_choices(question, options, facts)
+            plan.append({
+                "question": question,
+                "kind": kind,
+                "status": "proposed" if choices else "needs_input",
+                "choices": choices,
+            })
+            continue
         labels = [label for label, ref in options]
         decision = plan_choice_from_facts(question, labels, facts)
 
