@@ -1,6 +1,7 @@
 import json
 import sys
 from pathlib import Path
+from mapper import choose_option_number
 
 from mapper import plan_choice_from_facts
 
@@ -58,6 +59,32 @@ def review_choices(fields, facts):
         for choice in item["choices"]:
             print(f"  {item['kind']} {choice['label']} -> {choice['control_ref']}")
             print(f"  Supported by: {choice['sources']}")
+
+
+def plan_checkbox_choices(question, options, facts):
+    labels = [option["label"] for option in options]
+    choices = {}
+
+    for fact in facts:
+        number = choose_option_number(question, labels, fact)
+        if number is None:
+            continue
+
+        option = options[number - 1]
+        control_ref = option["control_ref"]
+
+        if control_ref not in choices:
+            choices[control_ref] = {
+                "label": option["label"],
+                "control_ref": control_ref,
+                "sources": [],
+            }
+
+        choices[control_ref]["sources"].append(fact)
+
+    return list(choices.values())
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         raise SystemExit("Usage: python choice_plan.py observation.json fact [fact ...]")
