@@ -10,6 +10,7 @@ from combobox import open_combobox_popup
 from playwright.sync_api import expect
 import argparse
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from mapper import plan_choice_from_facts
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -81,8 +82,61 @@ def review_dropdown_choices(observation, target_registry, fact):
 
         print(f"{question} -> {actual}: selected and verified")
 
-def review_and_apply_choices(observation, target_registry, facts):
+def review_and_apply_choices(page, observation, target_registry, facts):
     plan = build_choice_plan(observation["fields"], facts)
+
+    supported_combos = []
+    for field in observation["fields"]:
+        if field["role_attribute"] != "combobox":
+            continue
+        if not field["visible"] or not field["enabled"]:
+            continue
+
+        ref = field["control_ref"]
+        combo = resolve_target(observation, target_registry, ref)
+        control = page.locator(".select__control").filter(has=combo)
+        toggle = control.get_by_role("button", name="Toggle flyout", exact=True)
+
+        if toggle.count() == 1:
+            supported_combos.append(field)
+            print(f"Supported combobox: {field['label']!r} -> {ref}")
+
+    facts_by_ref = {}
+    for fact in facts:
+        field = preview_combobox_question(supported_combos, fact)
+        if field is not None:
+            facts_by_ref.setdefault(field["control_ref"], []).append(fact)
+
+    for field in supported_combos:
+        ref = field["control_ref"]
+        if ref not in facts_by_ref:
+            continue
+
+        question = field["label"]
+        combo = resolve_target(observation, target_registry, ref)
+        _, popup = open_combobox_popup(page, combo)
+        try:
+            if popup.get_attribute("aria-multiselectable") == "true":
+                print(f"{question} -> multi-select requires review")
+                continue
+
+            labels = popup.get_by_role("option").all_inner_texts()
+            decision = plan_choice_from_facts(question, labels, facts_by_ref[ref])
+        finally:
+            combo.press("Escape")
+            expect(combo).to_have_attribute("aria-expanded", "false")
+
+        choices = [
+            {"label": labels[number - 1], "control_ref": ref, "sources": sources}
+            for number, sources in decision["choices"].items()
+        ]
+        plan.append({
+            "question": question,
+            "kind": "combobox",
+            "status": decision["status"],
+            "choices": choices,
+        })
+
     actions = []
 
     for item in plan:
@@ -97,7 +151,7 @@ def review_and_apply_choices(observation, target_registry, facts):
         if not choices:
             raise ValueError(f"Proposed question has no choices: {question}")
 
-        if kind in ("radio", "select") and len(choices) != 1:
+        if kind in ("radio", "select", "combobox") and len(choices) != 1:
             raise ValueError(f"Expected one choice for: {question}")
 
         for choice in choices:
@@ -133,6 +187,16 @@ def review_and_apply_choices(observation, target_registry, facts):
             target.select_option(label=label)
             actual = target.locator("option:checked").evaluate("(option) => option.label")
             verified = actual == label
+
+        elif kind == "combobox":
+            control, popup = open_combobox_popup(page, target)
+            option = popup.get_by_role("option", name=label, exact=True)
+            expect(option).to_have_count(1)
+            option.click()
+
+            expect(target).to_have_attribute("aria-expanded", "false")
+            expect(control.get_by_text(label, exact=True)).to_be_visible()
+            verified = True
 
         else:
             raise ValueError(f"Unsupported control kind: {kind}")
@@ -201,21 +265,7 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
 
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
-            supported_combos = []
-            for field in observation["fields"]:
-                if field["role_attribute"] != "combobox":
-                    continue
-                if not field["visible"] or not field["enabled"]:
-                    continue
 
-                ref = field["control_ref"]
-                combo = resolve_target(observation, target_registry, ref)
-                control = page.locator(".select__control").filter(has=combo)
-                toggle = control.get_by_role("button", name="Toggle flyout", exact=True)
-
-                if toggle.count() == 1:
-                    supported_combos.append(field)
-                    print(f"Supported combobox: {field['label']!r} -> {ref}")
 
             visible_fields = [
                 field for field in observation["fields"]
@@ -301,65 +351,21 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
                 matched_count += 1
 
             print("Resolved mappings:", matched_count)
-            facts = []
             saved_facts = profile.get("facts", [])
             if not isinstance(saved_facts, list) or not all(
                 isinstance(fact, str) for fact in saved_facts
             ):
                 raise ValueError("Profile facts must be a list of strings.")
-
+            
             facts = list(dict.fromkeys(
                 fact.strip()
                 for fact in [*saved_facts, *application_facts]
                 if fact.strip()
             ))
-
-            for fact in facts:
-                field = preview_combobox_question(supported_combos, fact)
-                if field is None:
-                    continue
-
-                combo = resolve_target(
-                    observation, target_registry, field["control_ref"]
-                )
-                _, popup = open_combobox_popup(page, combo)
-                try:
-                    labels = popup.get_by_role("option").all_inner_texts()
-                    number = choose_option_number(field["label"], labels, fact)
-
-                    if number is None:
-                        print("Answer: needs_input")
-                    else:
-                        print(f"Proposed answer: {labels[number - 1]}")
-                finally:
-                    combo.press("Escape")
-                    expect(combo).to_have_attribute("aria-expanded", "false")
             
-
             if facts:
                 observation, target_registry = observe_page(page)
-                review_and_apply_choices(observation, target_registry, facts)
-            if fact:
-                proposals = preview_radio_choices(observation["fields"], fact)
-
-                if len(proposals) == 1:
-                    question, label, control_ref = proposals[0]
-                    confirm = input(
-                        f"Select '{label}' for '{question}'? [y/N]: "
-                    ).strip().lower()
-
-                    if confirm == "y":
-                        target = resolve_target(
-                            observation, target_registry, control_ref
-                        )
-                        target.check()
-
-                        if not target.is_checked():
-                            raise ValueError(f"Radio selection failed: {question}")
-
-                        print(f"{question} -> {label}: selected and verified")
-
-                review_dropdown_choices(observation, target_registry, fact)
+                review_and_apply_choices(page, observation, target_registry, facts)
             if report_path is not None:
                 with open(report_path, "r", encoding="utf-8") as file:
                     report = json.load(file)
