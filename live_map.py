@@ -8,6 +8,8 @@ from mapper import choose_option_number
 from choice_plan import build_choice_plan
 from combobox import open_combobox_popup
 from playwright.sync_api import expect
+import argparse
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -185,7 +187,7 @@ def preview_combobox_question(fields, fact):
     print(f"Control reference: {field['control_ref']}")
     return field
 
-def preview_live_mapping(url,report_path=None):
+def preview_live_mapping(url, report_path=None, application_facts=()):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
 
@@ -300,14 +302,17 @@ def preview_live_mapping(url,report_path=None):
 
             print("Resolved mappings:", matched_count)
             facts = []
-            print("Enter one fact per line. Press Enter on a blank line to review.")
+            saved_facts = profile.get("facts", [])
+            if not isinstance(saved_facts, list) or not all(
+                isinstance(fact, str) for fact in saved_facts
+            ):
+                raise ValueError("Profile facts must be a list of strings.")
 
-            facts = []
-            while True:
-                fact = input("Fact: ").strip()
-                if not fact:
-                    break
-                facts.append(fact)
+            facts = list(dict.fromkeys(
+                fact.strip()
+                for fact in [*saved_facts, *application_facts]
+                if fact.strip()
+            ))
 
             for fact in facts:
                 field = preview_combobox_question(supported_combos, fact)
@@ -410,10 +415,10 @@ def preview_live_mapping(url,report_path=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit(
-            "Usage: python live_map.py application_url [report_path]"
-        )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("url")
+    parser.add_argument("report_path", nargs="?")
+    parser.add_argument("--fact", action="append", default=[])
+    args = parser.parse_args()
 
-    report_path = sys.argv[2] if len(sys.argv) == 3 else None
-    preview_live_mapping(sys.argv[1], report_path)
+    preview_live_mapping(args.url, args.report_path, args.fact)
