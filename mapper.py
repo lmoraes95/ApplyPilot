@@ -64,10 +64,9 @@ def supported_core_key(candidate):
     # Prefer the visible label; use the placeholder when there is no label.
     description = candidate["label"] or candidate["placeholder"] or ""
     description = description.casefold()
-
     description = re.sub(r"\(\s*required\s*\)", "", description)
     description = description.replace("*", "")
-    description = " ".join(description.split())
+    description = " ".join(description.split()).removesuffix(":").rstrip()
 
     if description.startswith("your "):
         description = description[5:]
@@ -108,7 +107,7 @@ def find_radio_option(fields, question, answer):
     return matches[0]
 
 
-def map_profile_fields(candidates):
+def map_profile_batch(candidates):
     short_to_full = {}
     model_candidates = []
 
@@ -225,6 +224,27 @@ return null for option_number.
         mapping.control_ref = short_to_full[mapping.control_ref]
 
     return plan
+
+def map_profile_fields(candidates):
+    batch_size = 6
+    mappings = []
+    used_keys = set()
+
+    for start in range(0, len(candidates), batch_size):
+        batch = candidates[start:start + batch_size]
+        batch_plan = map_profile_batch(batch)
+
+        for mapping in batch_plan.mappings:
+            key = mapping.profile_key
+
+            if key != "unmapped":
+                if key in used_keys:
+                    raise ValueError(f"Ambiguous duplicate mapping: {key}")
+                used_keys.add(key)
+
+            mappings.append(mapping)
+
+    return MappingPlan(mappings=mappings)
 
 def preference_ranks(text):
     ranks = set()
