@@ -82,15 +82,24 @@ def review_and_apply_choices(observation, target_registry, facts):
     actions = []
 
     for item in plan:
+        question = item["question"]
+        kind = item["kind"]
+
         if item["status"] != "proposed":
-            print(f"{item['question']} -> {item['status']}")
+            print(f"{question} -> {item['status']}")
             continue
 
-        # A proposed answer must identify exactly one choice.
-        choice, = item["choices"]
-        print(f"{item['question']} -> {choice['label']}")
-        print(f"  Supported by: {choice['sources']}")
-        actions.append((item["kind"], item["question"], choice))
+        choices = item["choices"]
+        if not choices:
+            raise ValueError(f"Proposed question has no choices: {question}")
+
+        if kind in ("radio", "select") and len(choices) != 1:
+            raise ValueError(f"Expected one choice for: {question}")
+
+        for choice in choices:
+            print(f"{question} -> {choice['label']}")
+            print(f"  Supported by: {choice['sources']}")
+            actions.append((kind, question, choice))
 
     if not actions:
         return
@@ -103,7 +112,7 @@ def review_and_apply_choices(observation, target_registry, facts):
         target = resolve_target(observation, target_registry, choice["control_ref"])
         label = choice["label"]
 
-        if kind == "radio":
+        if kind in ("radio", "checkbox"):
             target.check()
             verified = target.is_checked()
 
@@ -129,6 +138,14 @@ def review_and_apply_choices(observation, target_registry, facts):
 
         print(f"{question} -> {label}: selected and verified")
 
+    for kind, question, choice in actions:
+        if kind == "checkbox":
+            target = resolve_target(observation, target_registry, choice["control_ref"])
+            if not target.is_checked():
+                raise ValueError(f"Checkbox lost its selection: {choice['label']}")
+            print(f"{choice['label']}: still checked after all selections")
+
+            
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
