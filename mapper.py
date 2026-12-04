@@ -204,7 +204,6 @@ return null for option_number.
 
         print(
             f"{candidate['label'] or candidate['placeholder']!r} | "
-            f"model={mapping.profile_key!r} | alias={supported_key!r}"
         )
 
         if mapping.profile_key != "unmapped" and mapping.profile_key != supported_key:

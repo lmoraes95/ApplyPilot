@@ -203,7 +203,6 @@ def preview_live_mapping(url,report_path=None):
             for field in observation["fields"]:
                 if "linkedin" in (field["label"] or "").casefold():
                     ref = field["control_ref"]
-                    print("LinkedIn included in candidates:", ref in candidate_refs)
 
                     for mapping in plan.mappings:
                         if mapping.control_ref == ref:
