@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from mapper import choose_option_number
 from choice_plan import build_choice_plan
+from combobox import open_combobox_popup
+from playwright.sync_api import expect
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -154,6 +156,35 @@ def review_profile_mapping(candidate, key):
     reply = input(f"Fill this field with your {key}? [y/N]: ")
     return reply.strip().lower() == "y"
 
+def preview_combobox_question(fields, fact):
+    candidates = [field for field in fields if field.get("label")]
+    if not candidates:
+        return
+
+    questions = [field["label"] for field in candidates]
+    number = choose_option_number(
+        "Which one of these form questions does the supplied fact directly answer?",
+        questions,
+        fact,
+    )
+
+    if number is None:
+        print("No matching combobox question.")
+        return
+
+    field = candidates[number - 1]
+    question = field["label"]
+
+    if questions.count(question) > 1:
+        print(f"Ambiguous question: {question!r}")
+        return
+
+    print(f"Fact: {fact}")
+    print(f"Proposed question: {question!r}")
+    print(f"Control reference: {field['control_ref']}")
+    print(f"Control reference: {field['control_ref']}")
+    return field
+
 def preview_live_mapping(url,report_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
@@ -168,6 +199,22 @@ def preview_live_mapping(url,report_path=None):
 
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
+            supported_combos = []
+            for field in observation["fields"]:
+                if field["role_attribute"] != "combobox":
+                    continue
+                if not field["visible"] or not field["enabled"]:
+                    continue
+
+                ref = field["control_ref"]
+                combo = resolve_target(observation, target_registry, ref)
+                control = page.locator(".select__control").filter(has=combo)
+                toggle = control.get_by_role("button", name="Toggle flyout", exact=True)
+
+                if toggle.count() == 1:
+                    supported_combos.append(field)
+                    print(f"Supported combobox: {field['label']!r} -> {ref}")
+
             visible_fields = [
                 field for field in observation["fields"]
                 if field["visible"] and field["enabled"]
@@ -255,11 +302,34 @@ def preview_live_mapping(url,report_path=None):
             facts = []
             print("Enter one fact per line. Press Enter on a blank line to review.")
 
+            facts = []
             while True:
                 fact = input("Fact: ").strip()
                 if not fact:
                     break
                 facts.append(fact)
+
+            for fact in facts:
+                field = preview_combobox_question(supported_combos, fact)
+                if field is None:
+                    continue
+
+                combo = resolve_target(
+                    observation, target_registry, field["control_ref"]
+                )
+                _, popup = open_combobox_popup(page, combo)
+                try:
+                    labels = popup.get_by_role("option").all_inner_texts()
+                    number = choose_option_number(field["label"], labels, fact)
+
+                    if number is None:
+                        print("Answer: needs_input")
+                    else:
+                        print(f"Proposed answer: {labels[number - 1]}")
+                finally:
+                    combo.press("Escape")
+                    expect(combo).to_have_attribute("aria-expanded", "false")
+            
 
             if facts:
                 observation, target_registry = observe_page(page)
