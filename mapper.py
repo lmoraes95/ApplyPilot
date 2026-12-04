@@ -382,6 +382,27 @@ def plan_radio_choice(question, options, fact):
 
     return options[number - 1]["control_ref"]
 
+
+def find_resume_upload(fields):
+    matches = []
+
+    for field in fields:
+        if field.get("type") != "file" or not field.get("enabled"):
+            continue
+
+        evidence = " ".join([
+            field.get("label") or "",
+            *field.get("nearby_text", []),
+        ]).casefold()
+
+        requests_resume = re.search(r"\b(?:r[eé]sum[eé]|cv|curriculum vitae)\b", evidence)
+        mentions_cover_letter = re.search(r"\bcover\s+letter\b", evidence)
+
+        if requests_resume and not mentions_cover_letter:
+            matches.append(field["control_ref"])
+
+    return matches[0] if len(matches) == 1 else None
+
 if __name__ == "__main__":
 
     

@@ -10,7 +10,7 @@ from combobox import open_combobox_popup
 from playwright.sync_api import expect
 import argparse
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from mapper import plan_choice_from_facts
+from mapper import plan_choice_from_facts,find_resume_upload
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -265,6 +265,21 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
 
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
+            resume_ref = find_resume_upload(observation["fields"])
+            if resume_ref is None:
+                print("Resume upload: needs_input")
+            else:
+                target = resolve_target(observation, target_registry, resume_ref)
+                if target.get_attribute("type") != "file":
+                    raise ValueError("The resume reference resolved to a non-file control.")
+
+                field = next(
+                    field for field in observation["fields"]
+                    if field["control_ref"] == resume_ref
+                )
+                print("Resume upload target:", resume_ref)
+                print("  Label:", field["label"])
+                print("  Nearby text:", field["nearby_text"])
 
 
             visible_fields = [
@@ -362,7 +377,7 @@ def preview_live_mapping(url, report_path=None, application_facts=()):
                 for fact in [*saved_facts, *application_facts]
                 if fact.strip()
             ))
-            
+
             if facts:
                 observation, target_registry = observe_page(page)
                 review_and_apply_choices(page, observation, target_registry, facts)
