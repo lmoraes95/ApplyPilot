@@ -12,6 +12,7 @@ import argparse
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from mapper import plan_choice_from_facts,find_resume_upload
 from time import monotonic, sleep
+import re
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -267,6 +268,37 @@ def resume_upload_outcome(filename, messages):
 
     return "accepted" if accepted else "unconfirmed"
 
+def report_empty_required_text_fields(page):
+    observation, registry = observe_page(page)
+    empty_fields = []
+
+    for field in observation["fields"]:
+        if not (field["required"] and field["visible"] and field["enabled"]):
+            continue
+
+        is_text_input = field["tag"] == "input" and field["type"] in (
+            "text", "email", "tel", "url"
+        )
+        if not is_text_input and field["tag"] != "textarea":
+            continue
+
+        if field["role_attribute"] not in (None, "", "textbox"):
+            continue
+        if field["aria_autocomplete"] in ("list", "both") or field["list_attribute"]:
+            continue
+
+        name = field["label"] or field["placeholder"] or field["accessibility"]
+        if not name or not name.strip():
+            continue
+
+        target = resolve_target(observation, registry, field["control_ref"])
+        if not target.input_value().strip():
+            empty_fields.append(name)
+
+    print(f"\nEmpty required text fields with labels or descriptions: {len(empty_fields)}")
+    for name in empty_fields:
+        print(f"  - {name}")
+
 def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
@@ -428,10 +460,33 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
 
                 target.fill(value)
 
-                if target.input_value() != value:
+                actual = target.input_value()
+
+                if mapping.profile_key == "phone" and actual != value:
+                    separators = str.maketrans("", "", " ()-.\u00a0")
+                    expected_phone = value.translate(separators)
+                    actual_phone = actual.translate(separators)
+
+                    if actual_phone != expected_phone:
+                        truncated_by_mask = (
+                            re.fullmatch(r"\+1[0-9]{10}", expected_phone)
+                            and re.fullmatch(r"\([0-9]{3}\) [0-9]{3}-[0-9]{4}", actual)
+                            and actual_phone == expected_phone[1:-1]
+                        )
+                        if not truncated_by_mask:
+                            raise ValueError("Phone readback differs from the profile number.")
+
+                        national_digits = expected_phone[2:]
+                        target.fill(national_digits)
+                        target.blur()
+
+                        corrected = target.input_value().translate(separators)
+                        if corrected != national_digits:
+                            raise ValueError("Phone retry did not preserve all 10 national digits.")
+
+                elif actual != value:
                     raise ValueError(
-                        f"Filled value did not match for "
-                        f"{mapping.profile_key}"
+                        f"Filled value did not match for {mapping.profile_key}"
                     )
 
                 print(f"{mapping.profile_key}: filled and verified")
@@ -502,6 +557,9 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                     raise ValueError("Draft answer did not match after filling.")
 
                 print("Draft answer: filled and verified")
+                print("Draft answer: filled and verified")
+
+            report_empty_required_text_fields(page)
 
         finally:
             browser.close()

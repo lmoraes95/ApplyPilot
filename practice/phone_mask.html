@@ -1,0 +1,13 @@
+﻿<!doctype html>
+<title>Ten-digit phone mask test</title>
+<label>Mobile Phone(Required)
+  <input type="tel" required>
+</label>
+<script>
+  document.querySelector("input").addEventListener("input", function () {
+    const digits = this.value.replace(/\D/g, "").slice(0, 10);
+    if (digits.length === 10) {
+      this.value = `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`;
+    }
+  });
+</script>
