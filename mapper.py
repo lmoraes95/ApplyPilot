@@ -15,7 +15,9 @@ class FieldMapping(BaseModel):
         "email",
         "linkedin_url",
         "unmapped",
-        "phone"
+        "phone",
+        "city",
+        "postal_code",
     ]
     reason: str
 
@@ -89,7 +91,11 @@ def supported_core_key(candidate):
         "linkedin profile url": "linkedin_url",
         "phone": "phone",
         "phone number": "phone",
-        "mobile phone": "phone"
+        "mobile phone": "phone",
+        "city": "city",
+        "zip code": "postal_code",
+        "postal code": "postal_code",
+        "zip / postal": "postal_code",
     }
 
     return aliases.get(description)
@@ -126,11 +132,14 @@ def map_profile_batch(candidates, *, review_mapping=None):
     instruction = """
 Classify each supplied control using exactly one of these choices:
 
-- first_name: requests only the applicant's given or first name
-- last_name: requests only the applicant's family name or surname
+- first_name: requests the applicant's given or first name
+- last_name: requests the applicant's family name or surname
 - email: requests the applicant's email address
-- linkedin_url: specifically requests the applicant's LinkedIn URL
-- unmapped: none of the four profile keys fully matches the request,
+- linkedin_url: requests the applicant's LinkedIn profile URL
+- phone: requests the applicant's own phone number
+- city: requests the city in the applicant's current address
+- postal_code: requests the ZIP or postal code in the applicant's current address
+- unmapped: no listed key fully answers the question, or the evidence is insufficient
   or there is insufficient information to decide
 
 A match must describe the complete requested value.
@@ -181,19 +190,24 @@ return null for option_number.
 
     expected_refs = set(short_to_full)
     returned_refs = [mapping.control_ref for mapping in plan.mappings]
+    returned_set = set(returned_refs)
 
-    if (
-        len(returned_refs) != len(expected_refs)
-        or set(returned_refs) != expected_refs
-    ):
-        missing = sorted(expected_refs - set(returned_refs))
-        unexpected = sorted(set(returned_refs) - expected_refs)
-
+    unexpected = sorted(returned_set - expected_refs)
+    if unexpected or len(returned_refs) != len(returned_set):
         raise ValueError(
-            f"Invalid model references: "
-            f"missing={missing}, unexpected={unexpected}, "
+            f"Invalid model references: unexpected={unexpected}, "
             f"returned={returned_refs}"
         )
+
+    for ref in short_to_full:
+        if ref not in returned_set:
+            plan.mappings.append(
+                FieldMapping(
+                    control_ref=ref,
+                    profile_key="unmapped",
+                    reason="The model omitted this control from its response.",
+                )
+            )
 
     
 

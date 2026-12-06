@@ -13,7 +13,12 @@ cases = [
     ("case_07", "Personal website", None),
     ("case_08", "", None),
     ("case_09", "Mobile Phone(Required)", "phone"),
-    ("case_10", "Referring employee's phone number", None)
+    ("case_10", "Referring employee's phone number", None),
+    ("case_11", "City*", "city"),
+    ("case_12", "Zip / Postal*", "postal_code"),
+    ("case_13", "ZIP Code", "postal_code"),
+    ("case_14", "Which city would you prefer to work in?", None),
+    ("case_15", "Referring employee's postal code", None),
 ]
 
 candidates = []
@@ -26,7 +31,13 @@ for control_ref, label, expected_key in cases:
         "accessibility": ""
     })
 
-plan = map_profile_fields(candidates)
+# Case 13 tests the ZIP Code spelling on a separate form.
+main_form = [c for c in candidates if c["control_ref"] != "case_13"]
+alternate_form = [c for c in candidates if c["control_ref"] == "case_13"]
+
+mappings = []
+for form in (main_form, alternate_form):
+    mappings.extend(map_profile_fields(form).mappings)
 
 expected_by_ref = {}
 
@@ -35,7 +46,7 @@ for control_ref, label, expected_key in cases:
 
 failures = 0
 
-for mapping in plan.mappings:
+for mapping in mappings:
     expected_key = expected_by_ref[mapping.control_ref]
 
     if mapping.profile_key == "unmapped":
