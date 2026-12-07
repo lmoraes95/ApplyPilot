@@ -400,10 +400,6 @@ def report_remaining_required_fields(page):
         if state != "selected":
             name = field["label"] or field["placeholder"] or "Unnamed dropdown"
             dropdowns.append((name, ref, state))
-            return (
-        [name for name, ref in empty_text],
-        [f"{name} ({state})" for name, ref, state in dropdowns],
-    )
 
     print("\nFinal field check")
     print(f"Empty required text fields with labels or descriptions: {len(empty_text)}")
@@ -413,6 +409,10 @@ def report_remaining_required_fields(page):
     print(f"Required dropdowns needing attention: {len(dropdowns)}")
     for name, ref, state in dropdowns:
         print(f"  - {name} [{ref}] -> {state}")
+    return (
+        [name for name, ref in empty_text],
+        [f"{name} ({state})" for name, ref, state in dropdowns],
+    )
 
 def new_page_review():
     return {
