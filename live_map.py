@@ -269,8 +269,7 @@ def resume_upload_outcome(filename, messages):
 
     return "accepted" if accepted else "unconfirmed"
 
-def report_empty_required_text_fields(page, facts=()):
-    observation, registry = observe_page(page)
+def find_empty_required_text_fields(observation, registry):
     empty_fields = []
 
     for field in observation["fields"]:
@@ -295,6 +294,12 @@ def report_empty_required_text_fields(page, facts=()):
         target = resolve_target(observation, registry, field["control_ref"])
         if not target.input_value().strip():
             empty_fields.append((name, field["control_ref"]))
+    return empty_fields
+
+
+def report_empty_required_text_fields(page, facts=()):
+    observation, registry = observe_page(page)
+    empty_fields = find_empty_required_text_fields(observation, registry)            
 
     print(f"\nEmpty required text fields with labels or descriptions: {len(empty_fields)}")
     for name, control_ref in empty_fields:
@@ -326,6 +331,57 @@ def report_empty_required_text_fields(page, facts=()):
             raise ValueError(f"Text answer verification failed for {name!r}.")
 
         print("    Text answer: filled and verified")
+
+def required_dropdown_state(target, field):
+    if field["tag"] == "select":
+        has_selection = target.evaluate("""
+            select => Array.from(select.selectedOptions).some(
+                option => option.value.trim() !== "" && !option.disabled
+            )
+        """)
+        return "selected" if has_selection else "needs_input"
+
+    # In these custom comboboxes, the selected label lives outside the search input.
+    return target.evaluate("""
+        input => {
+            const control = input.closest(".select__control");
+            if (!control) return "needs_review";
+
+            const value = control.querySelector(
+                ".select__single-value, .select__multi-value__label"
+            );
+            if (value && value.textContent.trim()) return "selected";
+
+            const placeholder = control.querySelector(".select__placeholder");
+            if (placeholder && !input.value) return "needs_input";
+
+            return "needs_review";
+        }
+    """)
+
+
+def report_remaining_required_fields(page):
+    observation, registry = observe_page(page)
+    empty_text = find_empty_required_text_fields(observation, registry)
+    dropdowns = []
+
+    for field in observation["fields"]:
+
+        ref = field["control_ref"]
+        target = resolve_target(observation, registry, ref)
+        state = required_dropdown_state(target, field)
+        if state != "selected":
+            name = field["label"] or field["placeholder"] or "Unnamed dropdown"
+            dropdowns.append((name, ref, state))
+
+    print("\nFinal field check")
+    print(f"Empty required text fields with labels or descriptions: {len(empty_text)}")
+    for name, ref in empty_text:
+        print(f"  - {name} [{ref}]")
+
+    print(f"Required dropdowns needing attention: {len(dropdowns)}")
+    for name, ref, state in dropdowns:
+        print(f"  - {name} [{ref}] -> {state}")
 
 def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
     with sync_playwright() as playwright:
@@ -588,6 +644,7 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                 print("Draft answer: filled and verified")
 
             report_empty_required_text_fields(page, facts)
+            report_remaining_required_fields(page)            
 
         finally:
             browser.close()
