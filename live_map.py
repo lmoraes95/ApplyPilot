@@ -85,7 +85,7 @@ def review_dropdown_choices(observation, target_registry, fact):
 
         print(f"{question} -> {actual}: selected and verified")
 
-def review_and_apply_choices(page, observation, target_registry, facts):
+def review_and_apply_choices(page, observation, target_registry, facts, *, confirm_choices=True, review=None):
     plan = build_choice_plan(observation["fields"], facts)
 
     supported_combos = []
@@ -165,13 +165,30 @@ def review_and_apply_choices(page, observation, target_registry, facts):
     if not actions:
         return
 
-    confirm = input(f"Apply these {len(actions)} choices? [y/N]: ")
-    if confirm.strip().lower() != "y":
-        return
+    if confirm_choices:
+        confirm = input(f"Apply these {len(actions)} choices? [y/N]: ")
+        if confirm.strip().lower() != "y":
+            return
+    else:
+        dropdown_actions = []
+        for kind, question, choice in actions:
+            if kind in ("select", "combobox") and choice["sources"]:
+                dropdown_actions.append((kind, question, choice))
+            else:
+                print(f"{question} -> needs review: {choice['label']}")
+        actions = dropdown_actions
+
+    fields_by_ref = {field["control_ref"]: field for field in observation["fields"]}
 
     for kind, question, choice in actions:
         target = resolve_target(observation, target_registry, choice["control_ref"])
         label = choice["label"]
+        if not confirm_choices:
+            field = fields_by_ref[choice["control_ref"]]
+            state = required_dropdown_state(target, field)
+            if state != "needs_input":
+                print(f"{question} -> skipped: dropdown state is {state}")
+                continue
 
         if kind in ("radio", "checkbox"):
             target.check()
@@ -208,6 +225,8 @@ def review_and_apply_choices(page, observation, target_registry, facts):
             raise ValueError(f"Verification failed: {question} -> {label}")
 
         print(f"{question} -> {label}: selected and verified")
+        if review is not None:
+            review["verified"] += 1
 
     for kind, question, choice in actions:
         if kind == "checkbox":
@@ -297,7 +316,7 @@ def find_empty_required_text_fields(observation, registry):
     return empty_fields
 
 
-def report_empty_required_text_fields(page, facts=()):
+def report_empty_required_text_fields(page, facts=(), *, confirm_text=True, review=None):
     observation, registry = observe_page(page)
     empty_fields = find_empty_required_text_fields(observation, registry)            
 
@@ -313,9 +332,10 @@ def report_empty_required_text_fields(page, facts=()):
         print(f"    Proposed answer: {answer}")
         print(f"    Supported by: {proposal['source_fact']}")
 
-        confirm = input("    Fill this textbox? [y/N]: ")
-        if confirm.strip().lower() != "y":
-            continue
+        if confirm_text:
+            confirm = input("Fill this textbox? [y/N]: ")
+            if confirm.strip().lower() != "y":
+                continue
 
         target = resolve_target(observation, registry, control_ref)
         if not target.is_visible() or not target.is_editable():
@@ -331,6 +351,8 @@ def report_empty_required_text_fields(page, facts=()):
             raise ValueError(f"Text answer verification failed for {name!r}.")
 
         print("    Text answer: filled and verified")
+        if review is not None:
+            review["verified"] += 1
 
 def required_dropdown_state(target, field):
     if field["tag"] == "select":
@@ -366,6 +388,11 @@ def report_remaining_required_fields(page):
     dropdowns = []
 
     for field in observation["fields"]:
+        if not (field["required"] and field["visible"] and field["enabled"]):
+            continue
+
+        if field["tag"] != "select" and field["role_attribute"] != "combobox":
+            continue
 
         ref = field["control_ref"]
         target = resolve_target(observation, registry, ref)
@@ -373,6 +400,10 @@ def report_remaining_required_fields(page):
         if state != "selected":
             name = field["label"] or field["placeholder"] or "Unnamed dropdown"
             dropdowns.append((name, ref, state))
+            return (
+        [name for name, ref in empty_text],
+        [f"{name} ({state})" for name, ref, state in dropdowns],
+    )
 
     print("\nFinal field check")
     print(f"Empty required text fields with labels or descriptions: {len(empty_text)}")
@@ -383,12 +414,29 @@ def report_remaining_required_fields(page):
     for name, ref, state in dropdowns:
         print(f"  - {name} [{ref}] -> {state}")
 
-def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False)
+def new_page_review():
+    return {
+        "stage": "opening the page",
+        "verified": 0,
+        "resume": "not checked",
+        "remaining": None,
+        "error": None,
+    }
 
-        try:
-            page = browser.new_page()
+def prepare_application_page(
+    page,
+    url,
+    report_path=None,
+    application_facts=(),
+    resume_path=None,
+    *,
+    review_mapping=review_profile_mapping,
+    confirm_text=True,
+    confirm_choices=True,
+    review=None,
+):
+            if review is None:
+                review = new_page_review()
             page.goto(url)
 
             page.get_by_role("textbox").first.wait_for(
@@ -398,6 +446,7 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
             resume_ref = find_resume_upload(observation["fields"])
+            review["resume"] = "no unique resume field identified" if resume_ref is None else "field found, no file supplied"
             if resume_ref is None:
                 print("Resume upload: needs_input")
             else:
@@ -467,6 +516,8 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
 
                     sleep(min(0.2, remaining))
 
+                review["resume"] = outcome    
+
                 print("Upload outcome:", outcome)
                 observation, target_registry = observe_page(page)
 
@@ -497,8 +548,10 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
             if not candidates:
                 raise ValueError("No eligible text controls found.")
 
+            review["stage"] = "mapping profile fields"
+
             # Ask the model to classify these observed controls.
-            plan = map_profile_fields(candidates, review_mapping=review_profile_mapping)
+            plan = map_profile_fields(candidates, review_mapping=review_mapping)
 
             candidate_refs = {candidate["control_ref"] for candidate in candidates}
 
@@ -520,6 +573,8 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                 profile = json.load(file)
 
             matched_count = 0
+
+            review["stage"] = "filling profile fields"
 
             for mapping in plan.mappings:
                 if mapping.profile_key == "unmapped":
@@ -575,6 +630,7 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
 
                 print(f"{mapping.profile_key}: filled and verified")
                 matched_count += 1
+                review["verified"] += 1
 
             print("Resolved mappings:", matched_count)
             saved_facts = profile.get("facts", [])
@@ -591,7 +647,11 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
 
             if facts:
                 observation, target_registry = observe_page(page)
-                review_and_apply_choices(page, observation, target_registry, facts)
+                review["stage"] = "preparing choices"
+                review_and_apply_choices(
+                    page, observation, target_registry, facts,
+                    confirm_choices=confirm_choices, review=review,
+                )
             if report_path is not None:
                 with open(report_path, "r", encoding="utf-8") as file:
                     report = json.load(file)
@@ -641,14 +701,24 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                     raise ValueError("Draft answer did not match after filling.")
 
                 print("Draft answer: filled and verified")
-                print("Draft answer: filled and verified")
+                review["verified"] += 1
 
-            report_empty_required_text_fields(page, facts)
-            report_remaining_required_fields(page)            
+            review["stage"] = "answering required text fields"
+            report_empty_required_text_fields(
+                page, facts, confirm_text=confirm_text, review=review,
+            )
+            review["stage"] = "checking remaining fields"
+            review["remaining"] = report_remaining_required_fields(page)
 
+
+def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=False)
+        try:
+            page = browser.new_page()
+            prepare_application_page(page, url, report_path, application_facts, resume_path)
         finally:
             browser.close()
-    
 
 
 if __name__ == "__main__":
