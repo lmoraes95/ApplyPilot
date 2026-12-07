@@ -52,7 +52,8 @@ def prepare_batch(urls, *, facts_by_url=None):
                     print(f"  Interrupted while {review['stage']}: {review['error']}")
                 print(f"  Fields filled and verified: {review['verified']}")
                 print(f"  Resume: {review['resume']}")
-
+                for conflict in review["choice_conflicts"]:
+                    print(f"  Review existing answer: {conflict}")
                 if review["remaining"] is None:
                     print("  Final field check incomplete")
                     continue

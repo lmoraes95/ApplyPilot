@@ -187,6 +187,21 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
             field = fields_by_ref[choice["control_ref"]]
             state = required_dropdown_state(target, field)
             if state != "needs_input":
+                if state == "selected" and review is not None:
+                    if kind == "select":
+                        current = target.locator("option:checked").evaluate(
+                            "(option) => option.label"
+                        )
+                    else:
+                        control = page.locator(".select__control").filter(has=target)
+                        current = control.locator(".select__single-value").inner_text()
+
+                    if current.strip().casefold() != label.strip().casefold():
+                        question_name = question.strip().splitlines()[0]
+                        review["choice_conflicts"].append(
+                            f"{question_name} — form has {current!r}, fact suggests {label!r}"
+                        )
+
                 print(f"{question} -> skipped: dropdown state is {state}")
                 continue
 
@@ -421,6 +436,7 @@ def new_page_review():
         "resume": "not checked",
         "remaining": None,
         "error": None,
+        "choice_conflicts": []
     }
 
 def prepare_application_page(
