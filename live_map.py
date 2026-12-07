@@ -12,6 +12,7 @@ import argparse
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from mapper import plan_choice_from_facts,find_resume_upload
 from time import monotonic, sleep
+from mapper import plan_text_answer
 import re
 
 def preview_radio_choices(fields, fact):
@@ -268,7 +269,7 @@ def resume_upload_outcome(filename, messages):
 
     return "accepted" if accepted else "unconfirmed"
 
-def report_empty_required_text_fields(page):
+def report_empty_required_text_fields(page, facts=()):
     observation, registry = observe_page(page)
     empty_fields = []
 
@@ -293,11 +294,38 @@ def report_empty_required_text_fields(page):
 
         target = resolve_target(observation, registry, field["control_ref"])
         if not target.input_value().strip():
-            empty_fields.append(name)
+            empty_fields.append((name, field["control_ref"]))
 
     print(f"\nEmpty required text fields with labels or descriptions: {len(empty_fields)}")
-    for name in empty_fields:
+    for name, control_ref in empty_fields:
         print(f"  - {name}")
+        proposal = plan_text_answer(name, facts)
+        if proposal is None:
+            print("    needs_input")
+            continue
+
+        answer = proposal["answer"]
+        print(f"    Proposed answer: {answer}")
+        print(f"    Supported by: {proposal['source_fact']}")
+
+        confirm = input("    Fill this textbox? [y/N]: ")
+        if confirm.strip().lower() != "y":
+            continue
+
+        target = resolve_target(observation, registry, control_ref)
+        if not target.is_visible() or not target.is_editable():
+            print("    Skipped: field is no longer visible or editable.")
+            continue
+        if target.input_value().strip():
+            print("    Skipped: field already has a value.")
+            continue
+
+        target.fill(answer)
+        target.blur()
+        if target.input_value() != answer:
+            raise ValueError(f"Text answer verification failed for {name!r}.")
+
+        print("    Text answer: filled and verified")
 
 def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
     with sync_playwright() as playwright:
@@ -559,7 +587,7 @@ def preview_live_mapping(url, report_path=None, application_facts=(), resume_pat
                 print("Draft answer: filled and verified")
                 print("Draft answer: filled and verified")
 
-            report_empty_required_text_fields(page)
+            report_empty_required_text_fields(page, facts)
 
         finally:
             browser.close()
