@@ -172,7 +172,7 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
     else:
         dropdown_actions = []
         for kind, question, choice in actions:
-            if kind in ("select", "combobox") and choice["sources"]:
+            if kind in ("select", "combobox", "radio") and choice["sources"]:
                 dropdown_actions.append((kind, question, choice))
             else:
                 print(f"{question} -> needs review: {choice['label']}")
@@ -183,7 +183,25 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
     for kind, question, choice in actions:
         target = resolve_target(observation, target_registry, choice["control_ref"])
         label = choice["label"]
-        if not confirm_choices:
+        if not confirm_choices and kind == "radio":
+            group_name = target.get_attribute("name")
+            if not group_name:
+                print(f"{question} -> needs review: unnamed radio group")
+                continue
+
+            already_selected = target.evaluate("""
+                radio => Array.from(
+                    radio.getRootNode().querySelectorAll('input[type="radio"]:checked')
+                ).some(other => other.name === radio.name && other.form === radio.form)
+            """)
+            if already_selected:
+                if not target.is_checked() and review is not None:
+                    review["choice_conflicts"].append(
+                        f"{question} — existing selection differs from suggested {label!r}"
+                    )
+                continue
+
+        if not confirm_choices and kind in ("select", "combobox"):
             field = fields_by_ref[choice["control_ref"]]
             state = required_dropdown_state(target, field)
             if state != "needs_input":
