@@ -3,11 +3,26 @@ import argparse
 from playwright.sync_api import sync_playwright
 
 from live_map import new_page_review, prepare_application_page
+import json
+from pathlib import Path
+from mapper import plan_text_answer
 
 
 def prepare_batch(urls, *, facts_by_url=None):
     if facts_by_url is None:
         facts_by_url = {}
+    profile_file = Path(__file__).resolve().parent / "data/private/profile.json"
+    profile = json.loads(profile_file.read_text(encoding="utf-8"))
+
+    field_meanings = {
+        "first_name": "first name",
+        "last_name": "last name",
+        "email": "email address",
+        "phone": "phone number",
+        "city": "current city of residence",
+        "postal_code": "current residential postal code",
+        "linkedin_url": "LinkedIn profile URL",
+    }
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=False)
         try:
@@ -25,6 +40,14 @@ def prepare_batch(urls, *, facts_by_url=None):
                         or candidate.get("placeholder")
                         or "Unnamed field"
                     )
+                    value = profile.get(key)
+                    meaning = field_meanings.get(key)
+                    if meaning and isinstance(value, str) and value.strip():
+                        value = value.strip()
+                        fact = f"My {meaning} is {value}."
+                        proposal = plan_text_answer(label, [fact])
+                        if proposal and proposal["answer"] in (value, fact):
+                            return True
                     review_items.append((number, label, key))
                     return False
 
@@ -37,6 +60,7 @@ def prepare_batch(urls, *, facts_by_url=None):
                         confirm_text=False,
                         confirm_choices=False,
                         review=review,
+                        use_saved_resume=True,                        
                     )
                 except Exception as error:
                     review["error"] = f"{type(error).__name__}: {error}"

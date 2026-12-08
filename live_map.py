@@ -303,11 +303,13 @@ def resume_upload_outcome(filename, messages):
 
     return "accepted" if accepted else "unconfirmed"
 
-def find_empty_required_text_fields(observation, registry):
+def find_empty_text_fields(observation, registry, *, required_only=True):
     empty_fields = []
 
     for field in observation["fields"]:
-        if not (field["required"] and field["visible"] and field["enabled"]):
+        if not (field["visible"] and field["enabled"]):
+            continue
+        if required_only and not field["required"]:
             continue
 
         is_text_input = field["tag"] == "input" and field["type"] in (
@@ -333,9 +335,8 @@ def find_empty_required_text_fields(observation, registry):
 
 def report_empty_required_text_fields(page, facts=(), *, confirm_text=True, review=None):
     observation, registry = observe_page(page)
-    empty_fields = find_empty_required_text_fields(observation, registry)            
-
-    print(f"\nEmpty required text fields with labels or descriptions: {len(empty_fields)}")
+    empty_fields = find_empty_text_fields(observation, registry, required_only=False)
+    print(f"\nEmpty text fields to check against saved facts: {len(empty_fields)}")
     for name, control_ref in empty_fields:
         print(f"  - {name}")
         proposal = plan_text_answer(name, facts)
@@ -399,7 +400,7 @@ def required_dropdown_state(target, field):
 
 def report_remaining_required_fields(page):
     observation, registry = observe_page(page)
-    empty_text = find_empty_required_text_fields(observation, registry)
+    empty_text = find_empty_text_fields(observation, registry)
     dropdowns = []
 
     for field in observation["fields"]:
@@ -450,6 +451,7 @@ def prepare_application_page(
     confirm_text=True,
     confirm_choices=True,
     review=None,
+    use_saved_resume=False,
 ):
             if review is None:
                 review = new_page_review()
@@ -462,6 +464,10 @@ def prepare_application_page(
             # Observe this browser page and keep its live registry.
             observation, target_registry = observe_page(page)
             resume_ref = find_resume_upload(observation["fields"])
+            if use_saved_resume and resume_ref is not None and resume_path is None:
+                saved_resume = Path(__file__).resolve().parent / "data/private/resume.pdf"
+                if saved_resume.is_file():
+                    resume_path = saved_resume
             review["resume"] = "no unique resume field identified" if resume_ref is None else "field found, no file supplied"
             if resume_ref is None:
                 print("Resume upload: needs_input")
@@ -491,6 +497,23 @@ def prepare_application_page(
                 previous_messages = {
                     text.strip() for text in messages.all_inner_texts() if text.strip()
                 }
+                target.evaluate(r"""
+                    (input, ref) => {
+                        for (let box = input.parentElement; box; box = box.parentElement) {
+                            if (box.matches("form, body")) break;
+                            if (box.querySelectorAll('input[type="file"]').length !== 1) break;
+                            if (/\b(?:resume|cv)\b/i.test(box.innerText)) {
+                                box.setAttribute("data-applypilot-upload-scope", ref);
+                                break;
+                            }
+                        }
+                    }
+                """, resume_ref)
+
+                filenames = page.locator(
+                    f'[data-applypilot-upload-scope="{resume_ref}"] .filename:visible'
+                )
+                names_before = [text.strip() for text in filenames.all_inner_texts()]
                 selection = target.evaluate_handle("""
                     input => {
                         const record = { names: [] };
@@ -531,6 +554,11 @@ def prepare_application_page(
                         break
 
                     sleep(min(0.2, remaining))
+                    
+                if outcome == "unconfirmed" and resume_file.name not in names_before:
+                    names_after = [text.strip() for text in filenames.all_inner_texts()]
+                    if resume_file.name in names_after:
+                        outcome = f"{resume_file.name} shown on form"
 
                 review["resume"] = outcome    
 
