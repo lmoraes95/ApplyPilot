@@ -24,9 +24,12 @@ def prepare_batch(urls, *, facts_by_url=None):
         "linkedin_url": "LinkedIn profile URL",
     }
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False)
+        browser_profile = Path(__file__).resolve().parent / "data/private/browser-profile"
+        context = playwright.chromium.launch_persistent_context(
+            user_data_dir=str(browser_profile),
+            headless=False,
+        )
         try:
-            context = browser.new_context()
             review_items = []
             tab_reviews = []
             for number, url in enumerate(urls, start=1):
@@ -91,7 +94,7 @@ def prepare_batch(urls, *, facts_by_url=None):
                     print(f"    - {label}")
             input("\nReview the open tabs. Press Enter here when you want to close them. ")
         finally:
-            browser.close()
+            context.close()
 
 
 if __name__ == "__main__":

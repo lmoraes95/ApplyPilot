@@ -15,6 +15,21 @@ from time import monotonic, sleep
 from mapper import plan_text_answer
 import re
 from mapper import plan_text_answer, plan_long_text_answer
+import os
+
+def dismiss_cookie_banner(page):
+    button_name = os.getenv("APPLYPILOT_COOKIE_BUTTON", "").strip()
+    if not button_name:
+        return
+
+    manager = page.locator("#transcend-consent-manager")
+    button = manager.get_by_role("button", name=button_name, exact=True)
+
+    try:
+        button.click(timeout=2000)
+        print(f"Cookie banner: clicked {button_name!r}")
+    except PlaywrightTimeoutError:
+        pass
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -127,6 +142,7 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
         if apply_while_open and required_dropdown_state(combo, field) != "needs_input":
             print(f"{question} -> preserving existing answer for review")
             continue
+        dismiss_cookie_banner(page)
         _, popup = open_combobox_popup(page, combo)
         try:
             if popup.get_attribute("aria-multiselectable") == "true":
@@ -151,18 +167,31 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
                 option = popup.get_by_role("option", name=label, exact=True)
                 expect(option).to_have_count(1)
                 expect(option).to_be_enabled()
-                option.click()
+                try:
+                    option.click(timeout=3000)
+                except PlaywrightTimeoutError:
+                    message = f"{question} — could not click {label!r}. Check the open tab."
+                    print(f"    {message}")
+                    if review is not None:
+                        review["choice_conflicts"].append(message)
+                    continue
+
                 expect(combo).to_have_text(label)
 
                 print(f"{question} -> {label}: selected and verified")
                 print(f"  Supported by: {sources}")
                 if review is not None:
                     review["verified"] += 1
+                    if field.get("id") and question:
+                        review["verified_dropdowns"][(field["id"], question)] = label
                 continue
         finally:
             if combo.get_attribute("aria-expanded") == "true":
                 if field["tag"] == "div":
-                    combo.click()
+                    try:
+                        combo.click(timeout=1500)
+                    except PlaywrightTimeoutError:
+                        combo.press("Escape", timeout=1500)
                 else:
                     combo.press("Escape")
 
@@ -510,7 +539,7 @@ def required_dropdown_state(target, field):
     """)
 
 
-def report_remaining_required_fields(page):
+def report_remaining_required_fields(page, verified_dropdowns=None):
     observation, registry = observe_page(page)
     empty_text = find_empty_text_fields(observation, registry)
     dropdowns = []
@@ -525,6 +554,17 @@ def report_remaining_required_fields(page):
         ref = field["control_ref"]
         target = resolve_target(observation, registry, ref)
         state = required_dropdown_state(target, field)
+        key = (field.get("id"), field.get("label"))
+        expected = (verified_dropdowns or {}).get(key)
+
+        if expected is not None:
+            displayed = " ".join(target.inner_text().split())
+            if target.get_attribute("aria-invalid") == "true":
+                state = "needs_review: form marks this answer invalid"
+            elif displayed == " ".join(expected.split()):
+                state = "selected"
+            else:
+                state = f"needs_review: expected {expected!r}, now shows {displayed!r}"
         if state != "selected":
             name = field["label"] or field["placeholder"] or "Unnamed dropdown"
             dropdowns.append((name, ref, state))
@@ -549,6 +589,7 @@ def new_page_review():
         "resume": "not checked",
         "remaining": None,
         "error": None,
+        "verified_dropdowns": {},
         "choice_conflicts": []
     }
 
@@ -886,7 +927,9 @@ def prepare_application_page(
                 page, facts, confirm_text=confirm_text, review=review,
             )
             review["stage"] = "checking remaining fields"
-            review["remaining"] = report_remaining_required_fields(page)
+            review["remaining"] = report_remaining_required_fields(
+                page, review["verified_dropdowns"]
+            )
 
 
 def preview_live_mapping(url, report_path=None, application_facts=(), resume_path=None):
