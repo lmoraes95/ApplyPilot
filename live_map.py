@@ -14,6 +14,7 @@ from mapper import plan_choice_from_facts,find_resume_upload
 from time import monotonic, sleep
 from mapper import plan_text_answer
 import re
+from mapper import plan_text_answer, plan_long_text_answer
 
 def preview_radio_choices(fields, fact):
     groups = {}
@@ -355,9 +356,55 @@ def report_empty_required_text_fields(page, facts=(), *, confirm_text=True, revi
     observation, registry = observe_page(page)
     empty_fields = find_empty_text_fields(observation, registry, required_only=False)
     print(f"\nEmpty text fields to check against saved facts: {len(empty_fields)}")
+    fields_by_ref = {field["control_ref"]: field for field in observation["fields"]}
+    role_context = page.evaluate("""
+        () => {
+            const heading = document.querySelector('h1')?.innerText || '';
+            for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+                let data;
+                try { data = JSON.parse(script.textContent); } catch { continue; }
+                const items = Array.isArray(data) ? data : [data];
+                for (const item of items.flatMap(x => [x, ...(x?.['@graph'] || [])])) {
+                    if (!item || ![item['@type']].flat().includes('JobPosting')) continue;
+                    const doc = new DOMParser().parseFromString(item.description || '', 'text/html');
+                    return [item.title, doc.body.textContent.slice(0, 3000)].filter(Boolean).join('\\n');
+                }
+            }
+            return [document.title, heading].filter(Boolean).join('\\n');
+        }
+    """)
     for name, control_ref in empty_fields:
-        print(f"  - {name}")
-        proposal = plan_text_answer(name, facts)
+        field = fields_by_ref[control_ref]
+        question = name.strip()
+        is_textarea = field["tag"] == "textarea"
+
+        if question == "- textbox":
+            question = ""
+            if is_textarea:
+                target = resolve_target(observation, registry, control_ref)
+                question = target.evaluate("""
+                    el => {
+                        for (let box = el.parentElement; box; box = box.parentElement) {
+                            if (box.matches('form, body')) break;
+                            if (box.querySelectorAll('input:not([type=hidden]), textarea, select').length !== 1) break;
+                            const text = box.innerText.trim();
+                            if (text.length >= 8 && text.length <= 400 && /[a-z]/i.test(text)) {
+                                return text;
+                            }
+                        }
+                        return '';
+                    }
+                """)
+
+        print(f"  - {question or 'Unnamed textbox'}")
+        if not question:
+            print("    needs_input: could not identify the question")
+            continue
+
+        if is_textarea:
+            proposal = plan_long_text_answer(question, facts, role_context)
+        else:
+            proposal = plan_text_answer(question, facts)
         if proposal is None:
             print("    needs_input")
             continue
@@ -491,8 +538,12 @@ def prepare_application_page(
                 print("Resume upload: needs_input")
             else:
                 target = resolve_target(observation, target_registry, resume_ref)
-                if target.get_attribute("type") != "file":
-                    raise ValueError("The resume reference resolved to a non-file control.")
+                if not target.evaluate(
+                    "el => el instanceof HTMLInputElement && el.type === 'file'"
+                ):
+                    review["resume"] = "needs review: target is not a file input"
+                    print("Resume upload skipped:", review["resume"])
+                    resume_path = None
 
                 field = next(
                     field for field in observation["fields"]
@@ -658,7 +709,25 @@ def prepare_application_page(
                 if not isinstance(value, str) or not value.strip():
                     print(f"{mapping.profile_key}: no profile value; skipped")
                     continue
+                if mapping.profile_key == "phone":
+                    existing = target.input_value().strip()
+                    if existing:
+                        separators = str.maketrans("", "", " ()-.\u00a0")
+                        saved = value.translate(separators)
+                        current = existing.translate(separators)
 
+                        if current == saved:
+                            print("phone: already present and verified")
+                        elif re.fullmatch(r"\+1[0-9]{10}", saved) and current == saved[2:]:
+                            print("phone: all 10 national digits already present")
+                            review["choice_conflicts"].append(
+                                "Phone — national digits match. Confirm the country selector shows +1."
+                            )
+                        else:
+                            review["choice_conflicts"].append(
+                                "Phone — the prefilled number differs from your saved number."
+                            )
+                        continue
                 target.fill(value)
 
                 actual = target.input_value()
