@@ -8,9 +8,11 @@ class ObservationChangedError(ValueError):
     pass
 
 def observe_fields(page, observation_id):
-    fields = page.locator("input, textarea, select")
+    control_selector = 'input, textarea, select, [role="combobox"]'
+    fields = page.locator(control_selector)
     field_inventory = []
     target_registry = {}
+    
 
     control_refs = fields.evaluate_all(
         """
@@ -39,7 +41,7 @@ def observe_fields(page, observation_id):
             print("Controls initially discovered:", len(control_refs))
             print(
                 "Controls currently on the page:",
-                page.locator("input, textarea, select").count()
+                fields.count()
             )
 
             raise ObservationChangedError(
@@ -68,11 +70,10 @@ def observe_fields(page, observation_id):
             "list_attribute": field.get_attribute("list"),
             "visible": field.is_visible(),
             "enabled": field.is_enabled(),
-            #I'm not a huge javascript nerd, so I have to write down what this does.
-            #element.labels retrieves labels connected tot he field, || [] creates an empty collection if nothing is there
-            #array.from is simple enough and converts the collection into an array
-            #.map extracts each label text and trims white space
-            #.join combines the texts into one string
+            "required": field.evaluate("""
+                element => element.required === true
+                    || element.getAttribute("aria-required") === "true"
+            """),
             "label": field.evaluate("""
             (element) => {
                 const labels = Array.from(element.labels || []);
@@ -108,7 +109,7 @@ def observe_fields(page, observation_id):
                     return results;
                 }
             """)
-            
+
         elif field_info["type"] == "file":
             field_info["nearby_text"] = field.evaluate(r"""
                 input => {
@@ -155,6 +156,35 @@ def observe_fields(page, observation_id):
                     return Array.from(fieldsets).indexOf(fieldset);
                 }
             """)
+
+        if field_info["role_attribute"] == "combobox" and field_info["tag"] == "div":
+            field_info["required"] = (
+                bool(field_info.get("required"))
+                or field.get_attribute("aria-required") == "true"
+            )
+
+            if not field_info["label"]:
+                field_info["label"] = field.evaluate("""
+                    combo => {
+                        const ids = (combo.getAttribute('aria-labelledby') || '')
+                            .split(/\\s+/).filter(Boolean);
+                        const linked = ids.map(id => document.getElementById(id)?.textContent || '')
+                            .join(' ').trim();
+                        if (linked) return linked;
+
+                        for (let box = combo.parentElement; box; box = box.parentElement) {
+                            if (box.matches('form, body')) break;
+                            if (box.querySelectorAll(
+                                'input:not([type="hidden"]), textarea, select, [role="combobox"]'
+                            ).length !== 1) break;
+
+                            const prompts = [...box.querySelectorAll('label, legend, p')]
+                                .filter(el => !combo.contains(el) && el.innerText.trim());
+                            if (prompts.length === 1) return prompts[0].innerText.trim();
+                        }
+                        return '';
+                    }
+                """)
 
         field_inventory.append(field_info)
         target_registry[control_ref] = field

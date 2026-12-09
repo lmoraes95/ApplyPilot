@@ -438,6 +438,20 @@ def choose_option_number(question, labels, fact):
 
     normalized_question = question.casefold().replace("*", "").strip()
     normalized_question = normalized_question.removesuffix("(required)").strip()
+    # Positive wording: "Do you require ...?" A negative fact answers "No".
+    prompt = " ".join(normalized_question.rstrip("?.").split())
+    if prompt == "do you require visa sponsorship now or in the future":
+        fact_text = " ".join(fact.casefold().strip().rstrip(".").split())
+        answers = {
+            "i do not require us employment visa sponsorship now or in the future": "no",
+            "i require us employment visa sponsorship now or will require it in the future": "yes",
+        }
+        wanted = answers.get(fact_text)
+        matches = [
+            number for number, label in enumerate(labels, start=1)
+            if label.strip().casefold() == wanted
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     if normalized_question in {"state", "home state", "state of residence"}:
         match = re.fullmatch(

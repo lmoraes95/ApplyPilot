@@ -101,7 +101,12 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
         control = page.locator(".select__control").filter(has=combo)
         toggle = control.get_by_role("button", name="Toggle flyout", exact=True)
 
-        if toggle.count() == 1:
+        is_listbox_trigger = (
+            field["tag"] == "div"
+            and field.get("aria_haspopup") == "listbox"
+            and bool(field.get("label"))
+        )
+        if is_listbox_trigger or toggle.count() == 1:
             supported_combos.append(field)
             print(f"Supported combobox: {field['label']!r} -> {ref}")
 
@@ -118,6 +123,10 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
 
         question = field["label"]
         combo = resolve_target(observation, target_registry, ref)
+        apply_while_open = not confirm_choices and field["tag"] == "div"
+        if apply_while_open and required_dropdown_state(combo, field) != "needs_input":
+            print(f"{question} -> preserving existing answer for review")
+            continue
         _, popup = open_combobox_popup(page, combo)
         try:
             if popup.get_attribute("aria-multiselectable") == "true":
@@ -126,9 +135,42 @@ def review_and_apply_choices(page, observation, target_registry, facts, *, confi
 
             labels = popup.get_by_role("option").all_inner_texts()
             decision = plan_choice_from_facts(question, labels, facts_by_ref[ref])
+
+            if apply_while_open:
+                choices = decision["choices"]
+                if decision["status"] != "proposed" or len(choices) != 1:
+                    print(f"{question} -> needs review: no single supported choice")
+                    continue
+
+                number, sources = next(iter(choices.items()))
+                if not sources or not 1 <= number <= len(labels):
+                    print(f"{question} -> needs review: unsupported choice")
+                    continue
+
+                label = labels[number - 1]
+                option = popup.get_by_role("option", name=label, exact=True)
+                expect(option).to_have_count(1)
+                expect(option).to_be_enabled()
+                option.click()
+                expect(combo).to_have_text(label)
+
+                print(f"{question} -> {label}: selected and verified")
+                print(f"  Supported by: {sources}")
+                if review is not None:
+                    review["verified"] += 1
+                continue
         finally:
-            combo.press("Escape")
-            expect(combo).to_have_attribute("aria-expanded", "false")
+            if combo.get_attribute("aria-expanded") == "true":
+                if field["tag"] == "div":
+                    combo.click()
+                else:
+                    combo.press("Escape")
+
+        try:
+            expect(popup).to_be_hidden(timeout=2000)
+        except AssertionError:
+            print(f"{question} -> needs review: option list stayed open")
+            continue
 
         choices = [
             {"label": labels[number - 1], "control_ref": ref, "sources": sources}
@@ -436,6 +478,11 @@ def report_empty_required_text_fields(page, facts=(), *, confirm_text=True, revi
             review["verified"] += 1
 
 def required_dropdown_state(target, field):
+    if field["tag"] == "div" and field["role_attribute"] == "combobox":
+        displayed = " ".join(target.inner_text().split()).casefold()
+        if displayed in ("", "select", "select...", "select…"):
+            return "needs_input"
+        return "needs_review"
     if field["tag"] == "select":
         has_selection = target.evaluate("""
             select => Array.from(select.selectedOptions).some(
