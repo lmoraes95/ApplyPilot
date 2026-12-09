@@ -712,13 +712,92 @@ def choose_option_number(question, labels, fact):
 
     return number
 
+
+def verify_yes_no_choice(question, label, fact):
+    q = " ".join(question.casefold().split()).rstrip(" ?*")
+    f = " ".join(fact.casefold().split()).rstrip(" .")
+    selected = label.strip().casefold()
+
+    sponsorship_questions = {
+        "do you require visa sponsorship now or in the future",
+        "do you now have or will you in the future require visa sponsorship "
+        "for authorization to work in the united states",
+    }
+    authorization_question = (
+        "are you legally authorized to work in the united states for any employer"
+    )
+
+    sponsorship_facts = {
+        "i do not require us employment visa sponsorship now or in the future": "no",
+        "i require us employment visa sponsorship now or in the future": "yes",
+    }
+    authorization_facts = {
+        "i am legally authorized to work in the united states for any employer": "yes",
+        "i am not legally authorized to work in the united states for any employer": "no",
+    }
+
+    if q in sponsorship_questions:
+        if f in sponsorship_facts:
+            return selected == sponsorship_facts[f]
+        if f in authorization_facts:
+            return False
+
+    if q == authorization_question:
+        if f in authorization_facts:
+            return selected == authorization_facts[f]
+        if f in sponsorship_facts:
+            return False
+    response = chat(
+        model="qwen3:8b",
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Answer the question from the applicant fact. Return yes, no, or unknown. "
+                    "First identify what the applicant is being asked to confirm. "
+                    "A phrase explaining the purpose of something does not change "
+                    "what the question asks. Use unknown when the fact does not "
+                    "establish the answer for the requested scope and time period.\n\n"
+                    "Example fact: I will not need employer sponsorship now or later.\n"
+                    "Question: Will you need sponsorship to obtain permission to work?\n"
+                    "Answer: no\n"
+                    "Question: Do you currently have permission to work for any employer?\n"
+                    "Answer: unknown\n\n"
+                    "Example fact: I can currently work for any US employer.\n"
+                    "Question: Are you currently authorized to work for any US employer?\n"
+                    "Answer: yes\n"
+                    "Question: Will you ever need employer sponsorship?\n"
+                    "Answer: unknown\n\n"
+                    "Apply the same reasoning to the supplied question and fact."
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps({"question": question, "fact": fact}),
+            },
+        ],
+        format={"type": "string", "enum": ["yes", "no", "unknown"]},
+        think=False,
+        options={"temperature": 0, "num_ctx": 4096},
+    )
+    verdict = json.loads(response["message"]["content"])
+    return verdict == label.strip().casefold()
+
+
 def plan_choice_from_facts(question, labels, facts):
     evidence = {}
 
     for fact in facts:
         number = choose_option_number(question, labels, fact)
-        if number is not None:
-            evidence.setdefault(number, []).append(fact)
+        if number is None or not 1 <= number <= len(labels):
+            continue
+
+        label = labels[number - 1]
+        if label.strip().casefold() in {"yes", "no"}:
+            if not verify_yes_no_choice(question, label, fact):
+                continue
+
+        evidence.setdefault(number, []).append(fact)
 
     if not evidence:
         return {"status": "needs_input", "choices": {}}
